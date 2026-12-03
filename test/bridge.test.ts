@@ -229,10 +229,14 @@ test("the routine prompt speaks the version and fields the plugin sends", () => 
   assert.ok(routineTemplate.trimEnd().endsWith("Owner additions:"));
 });
 
-test("agent instructions name the tool and both first lines", () => {
-  const text = agentInstructions("Supervisor");
+test("agent instructions name the tool and both first lines, and do not trust a first line", () => {
+  const text = agentInstructions("Ops Bot");
   assert.ok(text.includes("grokbot_send"));
-  assert.ok(text.includes("Supervisor"));
+  assert.ok(text.includes("Ops Bot, an external bot."));
   assert.ok(text.includes('"grokbot-bridge re <id>"'));
   assert.ok(text.includes('"grokbot-bridge id=<id>"'));
+  assert.ok(text.includes("not proof of who sent a message"));
+  assert.ok(!text.includes("Supervisor"));
+  const tool = sendTool(null, { ...base, botName: "Ops Bot" }, async () => base, rateLimit());
+  assert.ok(tool.description.includes("Ops Bot, an external bot,") && !tool.description.includes("Supervisor"));
 });
