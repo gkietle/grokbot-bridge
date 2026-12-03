@@ -10,26 +10,15 @@ import {
   SettingsSection,
   SettingsSwitch,
 } from "@getpaseo/plugin/client/ui";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { protocolVersion, routineTemplate } from "../shared/routine";
-import { bridgeSettings, parseHeader, testRpc } from "../shared/settings";
+import { type BridgeSettings, bridgeSettings, headerNameProblem, keyStatusRpc, setKeyRpc, testRpc, urlProblem } from "../shared/settings";
 import { draftValues, type Edits } from "./draft";
 
 export function BridgeSettingsScreen() {
   const settings = useSettings(bridgeSettings);
-  const runTest = useRpc(testRpc);
-  const [edits, setEdits] = useState<Edits>({});
-  // The revision the draft started from: a save over another app's newer save is then refused.
-  const [base, setBase] = useState<string | null>(null);
-  // Clear marks the saved Key and Header to be removed on Save.
-  const [clear, setClear] = useState(false);
-  // Discard bumps it to remount the inputs with the saved values.
+  // Discard bumps it to remount the form with the saved values.
   const [generation, setGeneration] = useState(0);
-  const keyInput = useRef<SettingsInputHandle>(null);
-  const headerInput = useRef<SettingsInputHandle>(null);
-  const [test, setTest] = useState<string | null>(null);
-  const [testing, setTesting] = useState(false);
-  const [copied, setCopied] = useState<string | null>(null);
 
   if (settings.status === "loading") return <Loading />;
   if (settings.status === "error") return <SettingsRow label="Grok Bot bridge settings" error={settings.error} />;
@@ -43,32 +32,81 @@ export function BridgeSettingsScreen() {
       </SettingsSection>
     );
 
-  const saved = settings.values;
-  const revision = settings.revision;
+  // The form belongs to one revision: when another save arrives, from this app or another, it
+  // remounts with the new values, so it never shows one URL while testing or saving a key for another.
+  return (
+    <BridgeForm
+      key={`${settings.revision}:${generation}`}
+      saved={settings.values}
+      revision={settings.revision}
+      saving={settings.saving}
+      saveError={settings.saveError}
+      save={(values, revision) => settings.save(values, revision)}
+      onDiscard={() => setGeneration((current) => current + 1)}
+    />
+  );
+}
+
+type FormProps = {
+  saved: BridgeSettings;
+  revision: string;
+  saving: boolean;
+  saveError: string | null;
+  save(values: BridgeSettings, revision: string): Promise<boolean>;
+  onDiscard(): void;
+};
+
+function BridgeForm({ saved, revision, saving, saveError, save, onDiscard }: FormProps) {
+  const runTest = useRpc(testRpc);
+  const storeKey = useRpc(setKeyRpc);
+  const keyStatus = useRpc(keyStatusRpc);
+  const [edits, setEdits] = useState<Edits>({});
+  const keyInput = useRef<SettingsInputHandle>(null);
+  const [key, setKey] = useState("");
+  // Whether a key is stored for the saved URL; undefined until the daemon says.
+  const [keySaved, setKeySaved] = useState<boolean>();
+  const [keyNote, setKeyNote] = useState<string | null>(null);
+  const [savingKey, setSavingKey] = useState(false);
+  const [test, setTest] = useState<string | null>(null);
+  const [testing, setTesting] = useState(false);
+  const [copied, setCopied] = useState<string | null>(null);
+
+  const checkKey = () =>
+    keyStatus({}).then(
+      (status) => {
+        if (status.revision === revision) setKeySaved(status.saved);
+      },
+      () => setKeyNote("Could not ask the daemon whether a key is saved."),
+    );
+  useEffect(() => void checkKey(), []);
+
   const edit = (patch: Edits) => {
     setEdits((current) => ({ ...current, ...patch }));
-    setBase((current) => current ?? revision);
+    // A test result describes the fields as they were.
+    setTest(null);
   };
-  const next = draftValues(saved, edits, clear);
-  const urlError = next.url && !/^https:\/\/\S+$/.test(next.url) ? "Use the https URL of the bot's webhook." : null;
-  const parsedHeader = edits.header?.trim() ? parseHeader(edits.header.trim()) : null;
-  const headerError = parsedHeader && "error" in parsedHeader ? `Header ${parsedHeader.error}.` : null;
+  const next = draftValues(saved, edits);
+  const urlError = next.url ? urlProblem(next.url) : null;
+  const headerError = headerNameProblem(next.authHeader);
   const lengthError = !Number.isInteger(next.textMax) || next.textMax < 200 || next.textMax > 100_000 ? "A whole number from 200 to 100000." : null;
-  const dirty = JSON.stringify(next) !== JSON.stringify(saved);
-  const ready = saved.enabled && !!saved.url && !!(saved.key || saved.header);
+  const dirty = (Object.keys(next) as (keyof BridgeSettings)[]).some((name) => next[name] !== saved[name]);
+  const urlUnchanged = next.url === saved.url;
+  const savedUrlOk = !!saved.url && !urlProblem(saved.url);
+  const canTest = saved.enabled && savedUrlOk && keySaved === true && urlUnchanged && !headerError;
 
   return (
     <SettingsSection title="Grok Bot bridge">
-      <SettingsCard key={generation}>
+      <SettingsCard>
         <SettingsSwitch
           label="Enabled"
-          hint="Off: agents opened from now on get no grokbot_send, and sends are refused. The URL and key stay saved. Back on: an agent gets the tool when it next opens."
+          hint="Off: agents opened from now on get no grokbot_send, and sends are refused. On: an agent gets the tool when it next opens, once an https URL and a key for it are saved."
           value={next.enabled}
-          disabled={settings.saving}
+          disabled={saving}
           onValueChange={(enabled) => edit({ enabled })}
         />
         <SettingsInput
-          disabled={settings.saving}
+          // A test result describes the URL shown: no edits while it runs.
+          disabled={saving || testing}
           label="Webhook URL"
           hint="The POST URL of the bot routine that receives the messages."
           initialValue={saved.url}
@@ -77,52 +115,57 @@ export function BridgeSettingsScreen() {
           onChangeText={(url) => edit({ url })}
         />
         <SettingsInput
-          disabled={settings.saving}
-          label="Key"
-          hint={
-            !saved.key
-              ? "Sent as Authorization: Bearer <key> and X-Automation-Key: <key>."
-              : next.key
-                ? "A key is saved. Type a new one to replace it."
-                : "The saved key is removed on Save. Type one to set a key."
-          }
-          placeholder={saved.key ? "••••••••" : "key"}
-          secureTextEntry
-          ref={keyInput}
-          onChangeText={(key) => edit({ key })}
+          // A test result names the header it used: no edits while it runs.
+          disabled={saving || testing}
+          label="Auth header"
+          hint="The header that carries the key. Authorization sends Authorization: Bearer <key>; any other name, such as X-Automation-Key, sends the key as its whole value."
+          initialValue={saved.authHeader}
+          placeholder="Authorization"
+          error={headerError}
+          onChangeText={(authHeader) => edit({ authHeader })}
         />
         <SettingsInput
-          disabled={settings.saving}
-          label="Header"
+          disabled={saving || savingKey}
+          label="Key"
           hint={
-            !saved.header
-              ? 'A whole header line, "Name: value", sent as is. Replaces a header of the same name.'
-              : next.header
-                ? "A header is saved. Type a new one to replace it."
-                : "The saved header is removed on Save. Type one to set a header."
+            !savedUrlOk
+              ? "Save an https webhook URL first. A key is stored for that URL only."
+              : !urlUnchanged
+                ? "Save the new URL first. A key is stored for one URL; a new URL needs its key again."
+                : keySaved === true
+                  ? "A key is saved for this URL. No app can read it back; type a new one to replace it."
+                  : keySaved === false
+                    ? "No key is saved for this URL."
+                    : (keyNote ?? "Checking for a saved key…")
           }
-          placeholder={saved.header ? "••••••••" : "Authorization: Bearer …"}
+          placeholder={keySaved ? "••••••••" : "key"}
           secureTextEntry
-          ref={headerInput}
-          error={headerError}
-          onChangeText={(header) => edit({ header })}
+          ref={keyInput}
+          onChangeText={setKey}
         />
         <SettingsAction
-          label="Clear saved Key and Header"
-          hint={
-            clear
-              ? "Pressed: Save removes the saved Key and Header; a Key or Header typed above is saved instead."
-              : "Removes the saved Key and Header on the next Save. A Key or Header typed above is still saved."
-          }
-          actionLabel="Clear"
-          disabled={(!saved.key && !saved.header) || settings.saving}
+          label="Save key"
+          hint={keyNote ?? "Stores the key for the saved URL on the daemon host, in a file only the daemon's user can read."}
+          actionLabel={savingKey ? "Saving…" : "Save key"}
+          disabled={!key.trim() || !urlUnchanged || !savedUrlOk || savingKey || saving}
           onPress={() => {
-            setClear(true);
-            setBase((current) => current ?? revision);
+            setSavingKey(true);
+            storeKey({ revision, url: saved.url, key })
+              .then(
+                (result) => {
+                  setKeyNote(result.message);
+                  if (!result.ok) return;
+                  keyInput.current?.replaceText("");
+                  setKey("");
+                  void checkKey();
+                },
+                () => setKeyNote("Not saved: the daemon did not answer."),
+              )
+              .finally(() => setSavingKey(false));
           }}
         />
         <SettingsInput
-          disabled={settings.saving}
+          disabled={saving}
           label="Bot name"
           hint="How agents see the bot in the tool and its instructions."
           initialValue={saved.botName}
@@ -130,7 +173,7 @@ export function BridgeSettingsScreen() {
           onChangeText={(botName) => edit({ botName })}
         />
         <SettingsInput
-          disabled={settings.saving}
+          disabled={saving}
           label="Message length"
           hint="The most characters one message may carry."
           initialValue={String(saved.textMax)}
@@ -140,45 +183,40 @@ export function BridgeSettingsScreen() {
         />
         <SettingsAction
           label="Save"
-          hint={
-            settings.saveError ??
-            "Applies to the next send. A new bot name reaches an agent when it next opens. A URL with another scheme, host or port removes the saved Key and Header unless you type them again."
-          }
-          actionLabel={settings.saving ? "Saving…" : "Save"}
-          disabled={!dirty || !!urlError || !!headerError || !!lengthError || settings.saving}
-          onPress={() =>
-            void settings.save(next, base ?? revision).then((ok) => {
-              if (!ok) return;
-              // Before the reset below, which then wins over any edit these trigger.
-              keyInput.current?.replaceText("");
-              headerInput.current?.replaceText("");
-              setEdits({});
-              setClear(false);
-              setBase(null);
-            })
-          }
+          hint={saveError ?? "Applies to the next send. A new bot name reaches an agent when it next opens. A new URL needs its key saved again."}
+          actionLabel={saving ? "Saving…" : "Save"}
+          disabled={!dirty || !!urlError || !!headerError || !!lengthError || saving}
+          onPress={() => void save(next, revision)}
         />
         <SettingsAction
           label="Discard changes"
-          hint="Puts every field back to the saved settings, for example after Save reports that another app saved first."
+          hint="Puts every field back to the saved settings."
           actionLabel="Discard"
-          disabled={base === null || settings.saving}
-          onPress={() => {
-            setEdits({});
-            setClear(false);
-            setBase(null);
-            setGeneration((current) => current + 1);
-          }}
+          disabled={!dirty || saving}
+          onPress={onDiscard}
         />
         <SettingsAction
           label="Send test"
-          hint={test ?? (ready ? "Sends one test message with the saved settings." : "Save an enabled URL with a key or header first.")}
+          hint={
+            test ??
+            (canTest
+              ? `Sends one test message to the saved URL with the key in the ${next.authHeader} header, as shown above, saved or not.`
+              : "Save with Enabled on and an https URL, then save a key for it.")
+          }
           actionLabel={testing ? "Sending…" : "Send test"}
-          disabled={!ready || dirty || testing}
+          disabled={!canTest || testing}
           onPress={() => {
             setTesting(true);
-            runTest({})
-              .then((r) => setTest(r.message), (error) => setTest(String(error)))
+            runTest({ revision, authHeader: next.authHeader })
+              .then(
+                (result) =>
+                  setTest(
+                    !result.ok && /HTTP 40[13]\b/.test(result.message)
+                      ? `${result.message} If the routine checks another header, change Auth header and test again.`
+                      : result.message,
+                  ),
+                () => setTest("Not delivered: the daemon did not answer."),
+              )
               .finally(() => setTesting(false));
           }}
         />

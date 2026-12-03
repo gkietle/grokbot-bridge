@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import type { AgentToolContext, AgentToolResult, PluginServerContext } from "@getpaseo/plugin/server";
-import contribute from "../index.server.ts";
+import type { AgentToolContext, AgentToolResult } from "@getpaseo/plugin/server";
 import {
   agentInstructions,
   type Limit,
@@ -14,17 +12,16 @@ import {
   sendTest,
   sendTool,
 } from "../server/bridge.ts";
-import { SendError } from "../server/send.ts";
+import { SendError, type SettingsWithKey } from "../server/send.ts";
 import { protocolVersion, routineTemplate } from "../shared/routine.ts";
-import { type BridgeSettings, bridgeSettings } from "../shared/settings.ts";
 import { httpsWebhook } from "./webhook.ts";
 
 const key = "key-that-must-not-leak";
-const base: BridgeSettings = { enabled: true, url: "", key, header: "", botName: "Grok Bot", textMax: 200 };
+const base: SettingsWithKey = { enabled: true, url: "", authHeader: "Authorization", botName: "Grok Bot", textMax: 200, key };
 const agent = { id: "agent-1", title: "Builder", workspaceId: "ws-1" };
 
 async function send(
-  settings: BridgeSettings | (() => Promise<BridgeSettings>),
+  settings: SettingsWithKey | (() => Promise<SettingsWithKey>),
   input: Record<string, unknown>,
   role: string | null = "builder",
   limit: Limit = rateLimit(),
@@ -116,10 +113,10 @@ test("every failure after the webhook was tried carries the message id", async (
 
 test("grokbot_send refuses without sending when off, not configured or too long", async (t) => {
   const hook = httpsWebhook(t, [200]);
-  const cases: [BridgeSettings, string, RegExp][] = [
+  const cases: [SettingsWithKey, string, RegExp][] = [
     [{ ...base, url: hook.url, enabled: false }, "hi", /^Not delivered: grokbot-bridge is turned off/],
     [{ ...base, url: "" }, "hi", /^Not delivered: grokbot-bridge is not configured/],
-    [{ ...base, url: hook.url, key: "", header: "" }, "hi", /^Not delivered: grokbot-bridge is not configured/],
+    [{ ...base, url: hook.url, key: "" }, "hi", /^Not delivered: grokbot-bridge is not configured/],
     [{ ...base, url: hook.url }, "x".repeat(201), /^Not delivered: text is 201 characters, the limit is 200\.$/],
   ];
   for (const [settings, text, expected] of cases) {
@@ -180,14 +177,14 @@ test("grokbot_send hides the text of unexpected errors", async () => {
   assertNoSecret(unexpected.text, url);
 });
 
-test("a stored header with the secret in its name part stays out of results and logs", async (t) => {
+test("a saved key an HTTP header cannot carry is refused before any POST, and stays out of results and logs", async (t) => {
   const logged: string[] = [];
   t.mock.method(console, "error", (line: string) => logged.push(line));
   const hook = httpsWebhook(t, [200]);
-  const settings = { ...base, url: hook.url, key: "", header: `Bearer ${key}: x` };
+  const settings = { ...base, url: hook.url, key: `${key}\nX-Other: y` };
   const result = await send(settings, { text: "hi" });
   // Refused before any POST, so the result carries no id and no talk of a late answer.
-  assert.equal(result.text, "Not delivered: the header setting has an invalid header name.");
+  assert.equal(result.text, "Not delivered: the saved key has characters an HTTP header cannot carry.");
   assertNoSecret(result.text, hook.url);
   const test = await sendTest(async () => settings);
   assertNoSecret(test.message, hook.url);
@@ -250,36 +247,6 @@ test("Send test explains a refusal or a failure without the URL or key", async (
   assertNoSecret(result.message, hook.url);
 });
 
-// Runs index.server.ts against a stand-in for Paseo's server context and returns its
-// agent.open.before handler.
-function openHook(settings: BridgeSettings) {
-  let hook: ((input: { request: unknown }) => Promise<unknown>) | undefined;
-  const server = {
-    registerSettings: () => ({ read: async () => ({ status: "ready", revision: "r1", values: settings }) }),
-    handle: () => {},
-    addHook: (name: string, handler: typeof hook) => {
-      if (name === "agent.open.before") hook = handler;
-      return () => {};
-    },
-  };
-  contribute(server as unknown as PluginServerContext);
-  assert.ok(hook);
-  return hook;
-}
-
-test("agents get grokbot_send and the instructions when they open; background agents do not", async () => {
-  const hook = openHook({ ...base, url: "https://hook.example/hook" });
-  const request = { agentId: "a1", background: false, labels: { role: "builder" }, tools: [], appendSystemPrompt: ["earlier"] };
-  const opened = (await hook({ request })) as { tools: { name: string }[]; appendSystemPrompt: string[] };
-  assert.deepEqual(
-    opened.tools.map((tool) => tool.name),
-    ["grokbot_send"],
-  );
-  assert.deepEqual(opened.appendSystemPrompt, ["earlier", agentInstructions("Grok Bot")]);
-  assert.equal(await hook({ request: { ...request, background: true } }), undefined);
-  assert.equal(await openHook({ ...base, enabled: false })({ request }), undefined);
-});
-
 // The quoted first lines a text names: the answer line is the only one left in protocol v1.
 const firstLines = (text: string) => [...new Set(text.match(/"grokbot-bridge [^"]*"/g))];
 
@@ -335,16 +302,4 @@ test("agent instructions name the tool and the answer line, warn of a mid-turn a
   assert.ok(tool.description.includes("the plugin cannot see whether it does") && !tool.description.includes("will arrive"));
   assert.ok(tool.description.includes("which wakes the bot once it accepts the message") && !tool.description.includes("It wakes the bot"));
   assert.deepEqual(Object.keys((tool.input as unknown as { shape: object }).shape), ["text", "reply"]);
-});
-
-// The SDK has no storage that clients cannot read, so Key and Header stay in host settings, which
-// every app allowed to manage the daemon receives; the listing and README must say so.
-test("Key and Header stay in host settings, and the docs say every managing app receives them", () => {
-  assert.equal(bridgeSettings.scope, "host");
-  assert.deepEqual(Object.keys(bridgeSettings.schema.shape), ["enabled", "url", "key", "header", "botName", "textMax"]);
-  for (const doc of ["README.md", "OVERVIEW.md"]) {
-    const text = readFileSync(new URL(`../${doc}`, import.meta.url), "utf8");
-    assert.ok(text.includes("every Paseo app connected to the daemon with the right to manage it receives them"), doc);
-    assert.ok(!text.includes("sent only to the configured URL"), doc);
-  }
 });

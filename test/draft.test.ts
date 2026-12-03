@@ -1,62 +1,107 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { draftValues, keepsCredentials } from "../client/draft.ts";
-import type { BridgeSettings } from "../shared/settings.ts";
+import { draftValues } from "../client/draft.ts";
+import { type BridgeSettings, bridgeSettings, headerNameProblem, urlProblem } from "../shared/settings.ts";
 
-const saved: BridgeSettings = { enabled: true, url: "https://bot.example/hook/1", key: "old-key", header: "X-Old: v", botName: "Grok Bot", textMax: 8000 };
+const saved: BridgeSettings = { enabled: true, url: "https://bot.example/hook/1", authHeader: "Authorization", botName: "Grok Bot", textMax: 8000 };
 
-test("an empty Key or Header field keeps the saved one while the URL keeps its origin", () => {
-  assert.deepEqual(draftValues(saved, {}, false), saved);
-  const moved = draftValues(saved, { url: " https://BOT.example/hook/2 " }, false);
-  assert.equal(moved.url, "https://BOT.example/hook/2");
-  assert.equal(moved.key, "old-key");
-  assert.equal(moved.header, "X-Old: v");
-  assert.equal(draftValues(saved, { key: " new-key " }, false).key, "new-key");
-  for (const [from, to] of [
-    ["https://bot.example:443/a", "https://bot.example/b"],
-    ["https://bot.example/a", "https://bot.example:443"],
-    ["https://bot.example:8443/a", "https://bot.example:8443/b?x=1"],
-    ["https://user@bot.example/a", "https://bot.example/a"],
-    ["https://[::1]:8443/a", "https://[::1]:8443/b"],
-  ]) {
-    assert.equal(keepsCredentials(from, to), true, `${from} -> ${to}`);
+test("an untouched form stores exactly the saved values, also for a URL with non-ASCII characters", () => {
+  assert.deepEqual(draftValues(saved, {}), saved);
+  for (const url of ["https://bot.example/hook/ü", "https://bücher.example/hook", " https://bot.example/x ", ""]) {
+    const values = { ...saved, url, botName: "  " };
+    assert.deepEqual(draftValues(values, {}), values, url);
+    // Typed back to the same text, the field is clean again.
+    assert.deepEqual(draftValues(values, { url }), { ...values, url: url.trim() }, url);
   }
-});
-
-test("a URL on another origin drops the saved Key and Header unless they are typed in the same save", () => {
-  for (const url of ["https://other.example/hook/1", "https://bot.example:8443/hook/1", "http://bot.example/hook/1", "https://bot.example.evil/hook", "nonsense", ""]) {
-    const next = draftValues(saved, { url }, false);
-    assert.equal(next.key, "", url);
-    assert.equal(next.header, "", url);
-  }
-  const retyped = draftValues(saved, { url: "https://other.example/hook", header: "X-New: w" }, false);
-  assert.equal(retyped.key, "");
-  assert.equal(retyped.header, "X-New: w");
-  // From an http URL restored into the settings to the https one, or from a URL that does not parse.
-  assert.equal(keepsCredentials("http://bot.example/hook", "https://bot.example/hook"), false);
-  assert.equal(keepsCredentials("not a url", "not a url"), false);
-  // fetch reads a backslash as "/", so this URL goes to evil.example; tabs and newlines it drops.
-  for (const url of ["https://evil.example\\@bot.example/hook/1", "https://evil.example\t@bot.example/hook/1", "https://bot.exa\tmple/hook/1", "https://bücher.example/hook", "https://a@b@bot.example/hook/1"]) {
-    assert.equal(keepsCredentials(saved.url, url), false, url);
-  }
-  assert.equal(new URL("https://evil.example\\@bot.example/hook/1").host, "evil.example");
-});
-
-test("a credential saved before any URL goes with the first URL", () => {
-  assert.equal(keepsCredentials("", "https://bot.example/hook"), true);
-  assert.equal(draftValues({ ...saved, url: "" }, { url: "https://bot.example/hook" }, false).key, "old-key");
-});
-
-test("Clear drops the saved Key and Header but keeps ones typed in the same save", () => {
-  assert.deepEqual([draftValues(saved, {}, true).key, draftValues(saved, {}, true).header], ["", ""]);
-  const next = draftValues(saved, { key: "new-key" }, true);
-  assert.deepEqual([next.key, next.header], ["new-key", ""]);
 });
 
 test("the draft trims text, falls back to the default bot name and reads Message length as a number", () => {
-  const next = draftValues(saved, { botName: "  ", textMax: "250", enabled: false }, false);
-  assert.equal(next.botName, "Grok Bot");
-  assert.equal(next.textMax, 250);
-  assert.equal(next.enabled, false);
-  assert.ok(Number.isNaN(draftValues(saved, { textMax: "abc" }, false).textMax));
+  const next = draftValues(saved, { url: " https://bot.example/2 ", authHeader: " X-Automation-Key ", botName: "  ", textMax: "250", enabled: false });
+  assert.deepEqual(next, { enabled: false, url: "https://bot.example/2", authHeader: "X-Automation-Key", botName: "Grok Bot", textMax: 250 });
+  assert.ok(Number.isNaN(draftValues(saved, { textMax: "abc" }).textMax));
+});
+
+test("urlProblem takes an https URL with an ASCII host and nothing a reader could mistake for another host", () => {
+  for (const url of [
+    "https://bot.example/hook/1",
+    "https://bot.example",
+    "https://BOT.example.:8443/a/b?x=1&y=%20",
+    "https://127.0.0.1/hook",
+    "https://bot.example/hook/ü?q=日本",
+    "https://bot.example/a@b",
+    "https://bot.example:8443/hook/😀",
+  ]) {
+    assert.equal(urlProblem(url), null, url);
+  }
+  for (const url of [
+    "",
+    "http://bot.example/hook",
+    "https//bot.example/hook",
+    "bot.example/hook",
+    "https://user@bot.example/hook",
+    "https://user:pass@bot.example/hook",
+    "https://evil.example\\@bot.example/hook",
+    "https://evil.example\t@bot.example/hook",
+    "https://bot.exa mple/hook",
+    "https://bücher.example/hook",
+    "https://bot.example/hook#frag",
+    "https://bot.example:0/hook",
+    "https://bot.example:65536/hook",
+    "https://bot.example/a b",
+    "https://bot.example/%zz",
+    "https://-bot.example/",
+    " https://bot.example/hook",
+    "https://[::1]:8443/hook",
+    "https://[:::]/",
+    "https://999.999.999.999/",
+    "https://256.1.1.1/",
+    "https://1.2.3/",
+    "https://01.2.3.4/",
+    "https://0x7f.0.0.1/",
+    "https://2130706433/",
+    "https://a.1/",
+    "https://example.0x/",
+    "https://xn--zz/",
+    "https://XN--a.example/",
+    "https://127.0.0.1:25/hook",
+    "https://bot.example:6667/hook",
+    "https://bot.example:10080/hook",
+    "https://bot.example/hook\uD800",
+    "https://bot.example/hook\uDC00x",
+  ]) {
+    assert.ok(urlProblem(url), url);
+  }
+});
+
+test("every URL urlProblem takes parses, and goes to the host it shows", () => {
+  for (const url of ["https://bot.example/a@evil.example", "https://bot.example?@evil.example", "https://bot.example:8443/x", "https://BOT.example./x"]) {
+    assert.equal(urlProblem(url), null, url);
+    assert.equal(new URL(url).hostname.replace(/\.$/, ""), "bot.example", url);
+  }
+  const labels = ["a", "1", "01", "255", "256", "0x", "0x7f", "1e3", "xn--a", "a-b", "b"];
+  for (const a of labels) {
+    for (const b of labels) {
+      for (const host of [`${a}.${b}`, `${a}.${b}.${a}.${b}`, a]) {
+        const url = `https://${host}/p`;
+        if (urlProblem(url) === null) assert.equal(new URL(url).hostname, host.toLowerCase(), url);
+      }
+    }
+  }
+});
+
+test("headerNameProblem takes a header name the plugin can send", () => {
+  for (const name of ["Authorization", "authorization", "X-Automation-Key", "X-Api-Key"]) assert.equal(headerNameProblem(name), null, name);
+  for (const name of ["", "X Key", "X-Key:", "Bearer abc: x", "Content-Type", "content-length", "Host", "Transfer-Encoding", "Sec-Fetch-Mode", "Proxy-Authorization", "Origin", "Cookie", "__proto__", "__PROTO__", "Ä"]) {
+    assert.ok(headerNameProblem(name), name);
+  }
+});
+
+test("version 2 settings drop the Key and Header of version 1", async () => {
+  assert.equal(bridgeSettings.version, 2);
+  assert.deepEqual(Object.keys(bridgeSettings.schema.shape), ["enabled", "url", "authHeader", "botName", "textMax"]);
+  const v1 = { enabled: false, url: "https://bot.example/hook", key: "old-secret", header: "X-Old: old-secret", botName: "Ops", textMax: 500 };
+  const migrated = await bridgeSettings.migrate?.(v1, 1);
+  assert.ok(!JSON.stringify(migrated).includes("old-secret"));
+  assert.deepEqual(bridgeSettings.schema.parse(migrated), { enabled: false, url: "https://bot.example/hook", authHeader: "Authorization", botName: "Ops", textMax: 500 });
+  assert.deepEqual(bridgeSettings.schema.parse(await bridgeSettings.migrate?.(null, 1)), bridgeSettings.schema.parse({}));
 });

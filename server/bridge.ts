@@ -2,13 +2,13 @@ import { randomBytes } from "node:crypto";
 import { defineAgentTool } from "@getpaseo/plugin/server";
 import { z } from "zod";
 import { protocolVersion } from "../shared/routine.ts";
-import type { BridgeSettings } from "../shared/settings.ts";
-import { SendError, headersFor, postWebhook, reasonOf, type Webhook } from "./send.ts";
+import { type BridgeSettings, headerNameProblem, urlProblem } from "../shared/settings.ts";
+import { SendError, type SettingsWithKey, headersFor, postWebhook, reasonOf, type Webhook } from "./send.ts";
 
 export const prefix = "grokbot-bridge";
 const settingsPath = "Settings > Plugins > Grok Bot bridge";
 
-export type ReadSettings = () => Promise<BridgeSettings>;
+export type ReadSettings = () => Promise<SettingsWithKey>;
 
 export type Message = {
   v: typeof protocolVersion;
@@ -26,22 +26,17 @@ export function newId(now = new Date()): string {
   return `gb-${stamp}-${randomBytes(6).toString("hex")}`;
 }
 
-function isHttps(url: string): boolean {
-  try {
-    return new URL(url).protocol === "https:";
-  } catch {
-    return false;
-  }
-}
-
-function webhookOf(settings: BridgeSettings): Webhook {
+// The webhook to post to, or a SendError saying why the bridge cannot send. Agents get the tool
+// only while this passes.
+export function webhookOf(settings: SettingsWithKey): Webhook {
   if (!settings.enabled) throw new SendError(`${prefix} is turned off in ${settingsPath}`);
-  if (!settings.url || !(settings.key || settings.header)) {
-    throw new SendError(`${prefix} is not configured: set the webhook URL and a key or header in ${settingsPath}`);
+  if (!settings.url || !settings.key) {
+    throw new SendError(`${prefix} is not configured: set the webhook URL and save a key for it in ${settingsPath}`);
   }
   // The screen checks this too, but stored settings can come from elsewhere; the key never goes in plain text.
-  if (!isHttps(settings.url)) throw new SendError(`the webhook URL is not an https URL; fix it in ${settingsPath}`);
-  return { url: settings.url, key: settings.key, header: settings.header };
+  if (urlProblem(settings.url)) throw new SendError(`the webhook URL is not an https URL; fix it in ${settingsPath}`);
+  if (headerNameProblem(settings.authHeader)) throw new SendError(`the Auth header setting is not a header name the plugin can send; fix it in ${settingsPath}`);
+  return { url: settings.url, key: settings.key, authHeader: settings.authHeader };
 }
 
 const minuteMs = 60_000;
