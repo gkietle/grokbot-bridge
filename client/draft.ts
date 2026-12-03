@@ -7,8 +7,11 @@ const defaultPorts: Record<string, string> = { https: "443", http: "80" };
 
 // The origin of a URL as typed, "scheme://host:port" lowercased with the scheme's default port
 // filled in; "" when it has none. Parsed by hand: the app's runtime may lack a full URL class.
+// A URL with a backslash, which fetch reads as "/", or any character outside printable ASCII has
+// no origin here, so the regex can never see another host than fetch would.
 function originOf(url: string): string {
-  const match = /^([a-z][a-z0-9+.-]*):\/\/(?:[^/?#@\s]*@)?(\[[^\]/?#\s]*\]|[^/?#:\s]*)(?::(\d*))?(?=[/?#]|$)/i.exec(url.trim());
+  if (/[^\x21-\x7e]|\\/.test(url.trim())) return "";
+  const match = /^([a-z][a-z0-9+.-]*):\/\/(?:[^/?#@]*@)?(\[[^\]/?#@]*\]|[^/?#:@]*)(?::(\d*))?(?=[/?#]|$)/i.exec(url.trim());
   if (!match?.[2]) return "";
   const scheme = match[1].toLowerCase();
   return `${scheme}://${match[2].toLowerCase()}:${match[3] || defaultPorts[scheme] || ""}`;

@@ -35,6 +35,11 @@ test("a URL on another origin drops the saved Key and Header unless they are typ
   // From an http URL restored into the settings to the https one, or from a URL that does not parse.
   assert.equal(keepsCredentials("http://bot.example/hook", "https://bot.example/hook"), false);
   assert.equal(keepsCredentials("not a url", "not a url"), false);
+  // fetch reads a backslash as "/", so this URL goes to evil.example; tabs and newlines it drops.
+  for (const url of ["https://evil.example\\@bot.example/hook/1", "https://evil.example\t@bot.example/hook/1", "https://bot.exa\tmple/hook/1", "https://bücher.example/hook", "https://a@b@bot.example/hook/1"]) {
+    assert.equal(keepsCredentials(saved.url, url), false, url);
+  }
+  assert.equal(new URL("https://evil.example\\@bot.example/hook/1").host, "evil.example");
 });
 
 test("a credential saved before any URL goes with the first URL", () => {
