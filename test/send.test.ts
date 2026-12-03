@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { SendError, headersFor, postWebhook, reasonOf } from "../server/send.ts";
+import { headerNameProblem } from "../shared/settings.ts";
 import { deadUrl, webhook } from "./webhook.ts";
 
 test("Authorization sends the key as a Bearer token, and nothing else carries it", () => {
@@ -44,6 +45,21 @@ test("delivers once on 2xx with the headers and body", async () => {
     assert.equal(hook.got[0].headers["x-automation-key"], undefined);
     assert.equal(hook.got[0].headers["content-type"], "application/json");
     assert.equal(hook.got[0].body, '{"a":1}');
+  } finally {
+    hook.close();
+  }
+});
+
+test("every header name the settings take reaches the webhook with the key", async () => {
+  const hook = await webhook([200]);
+  try {
+    for (const name of ["Authorization", "X-Automation-Key", "constructor", "toString", "hasOwnProperty", "Accept", "User-Agent"]) {
+      assert.equal(headerNameProblem(name), null, name);
+      await postWebhook({ url: hook.url, key: "k9", authHeader: name }, "{}", undefined, []);
+      const got = hook.got[hook.got.length - 1].headers;
+      const carrying = Object.entries(got).filter(([, value]) => String(value).includes("k9"));
+      assert.deepEqual(carrying, [[name.toLowerCase(), name.toLowerCase() === "authorization" ? "Bearer k9" : "k9"]], name);
+    }
   } finally {
     hook.close();
   }

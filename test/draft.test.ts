@@ -29,6 +29,7 @@ test("urlProblem takes an https URL with an ASCII host and nothing a reader coul
     "https://127.0.0.1/hook",
     "https://bot.example/hook/ü?q=日本",
     "https://bot.example/a@b",
+    "https://bot.example:8443/hook/😀",
   ]) {
     assert.equal(urlProblem(url), null, url);
   }
@@ -62,6 +63,11 @@ test("urlProblem takes an https URL with an ASCII host and nothing a reader coul
     "https://example.0x/",
     "https://xn--zz/",
     "https://XN--a.example/",
+    "https://127.0.0.1:25/hook",
+    "https://bot.example:6667/hook",
+    "https://bot.example:10080/hook",
+    "https://bot.example/hook\uD800",
+    "https://bot.example/hook\uDC00x",
   ]) {
     assert.ok(urlProblem(url), url);
   }
@@ -85,7 +91,7 @@ test("every URL urlProblem takes parses, and goes to the host it shows", () => {
 
 test("headerNameProblem takes a header name the plugin can send", () => {
   for (const name of ["Authorization", "authorization", "X-Automation-Key", "X-Api-Key"]) assert.equal(headerNameProblem(name), null, name);
-  for (const name of ["", "X Key", "X-Key:", "Bearer abc: x", "Content-Type", "content-length", "Host", "Transfer-Encoding", "Sec-Fetch-Mode", "Proxy-Authorization", "Origin", "Cookie", "Ä"]) {
+  for (const name of ["", "X Key", "X-Key:", "Bearer abc: x", "Content-Type", "content-length", "Host", "Transfer-Encoding", "Sec-Fetch-Mode", "Proxy-Authorization", "Origin", "Cookie", "__proto__", "__PROTO__", "Ä"]) {
     assert.ok(headerNameProblem(name), name);
   }
 });

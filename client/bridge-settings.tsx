@@ -105,7 +105,8 @@ function BridgeForm({ saved, revision, saving, saveError, save, onDiscard }: For
           onValueChange={(enabled) => edit({ enabled })}
         />
         <SettingsInput
-          disabled={saving}
+          // A test result describes the URL shown: no edits while it runs.
+          disabled={saving || testing}
           label="Webhook URL"
           hint="The POST URL of the bot routine that receives the messages."
           initialValue={saved.url}

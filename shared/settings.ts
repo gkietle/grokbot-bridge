@@ -58,9 +58,10 @@ export const keyStatusRpc = defineRpc({
 
 // https://, an ASCII host name or IPv4 address, an optional port, then an optional path and query.
 // No user info, backslash, whitespace or fragment, so no reader can see another host than fetch
-// does. Non-ASCII characters are allowed after the host; fetch percent-encodes them.
+// does. Non-ASCII characters are allowed after the host, but not a lone surrogate; fetch
+// percent-encodes them.
 const webhookUrl =
-  /^https:\/\/([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*)\.?(?::(\d{1,5}))?(?:[/?](?:[A-Za-z0-9\-._~!$&'()*+,;=:@/?]|%[0-9A-Fa-f]{2}|[^\x00-\x7f\s])*)?$/u;
+  /^https:\/\/([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*)\.?(?::(\d{1,5}))?(?:[/?](?:[A-Za-z0-9\-._~!$&'()*+,;=:@/?]|%[0-9A-Fa-f]{2}|[^\x00-\x7f\s\uD800-\uDFFF])*)?$/u;
 const octet = "(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)";
 const ipv4 = new RegExp(`^${octet}(?:\\.${octet}){3}$`);
 
@@ -73,10 +74,23 @@ function hostProblem(host: string): boolean {
   return labels.some((label) => /^xn--/i.test(label));
 }
 
+// The Fetch standard's bad ports, which fetch refuses before it connects.
+const badPorts = new Set([
+  1, 7, 9, 11, 13, 15, 17, 19, 20, 21, 22, 23, 25, 37, 42, 43, 53, 69, 77, 79, 87, 95, 101, 102, 103, 104, 109, 110, 111, 113, 115, 117, 119, 123, 135, 137,
+  139, 143, 161, 179, 389, 427, 465, 512, 513, 514, 515, 526, 530, 531, 532, 540, 548, 554, 556, 563, 587, 601, 636, 989, 990, 993, 995, 1719, 1720, 1723,
+  2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080,
+]);
+
+function portProblem(port: string | undefined): boolean {
+  if (port === undefined) return false;
+  const n = Number(port);
+  return n < 1 || n > 65_535 || badPorts.has(n);
+}
+
 export function urlProblem(url: string): string | null {
   const match = webhookUrl.exec(url);
-  if (!match || hostProblem(match[1]) || (match[2] !== undefined && (Number(match[2]) < 1 || Number(match[2]) > 65_535))) {
-    return "Use the https URL of the bot's webhook: a plain ASCII host name or IPv4 address, no user name, spaces or #.";
+  if (!match || hostProblem(match[1]) || portProblem(match[2])) {
+    return "Use the https URL of the bot's webhook: a plain ASCII host name or IPv4 address, a port fetch allows, no user name, spaces or #.";
   }
   return null;
 }
@@ -113,6 +127,8 @@ const reserved = new Set([
 export function headerNameProblem(name: string): string | null {
   if (!token.test(name)) return "Use a header name such as Authorization or X-Automation-Key.";
   const lower = name.toLowerCase();
+  // fetch keeps headers in an object, where a key named __proto__ is lost.
+  if (lower === "__proto__") return "Use a header name such as Authorization or X-Automation-Key.";
   if (reserved.has(lower) || lower.startsWith("sec-") || lower.startsWith("proxy-")) return "The plugin or fetch sets this header itself; use another name.";
   return null;
 }
