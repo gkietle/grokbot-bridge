@@ -29,13 +29,14 @@ export const testRpc = defineRpc({
 
 const headerName = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
 
-// "Name: value" → [name, value], or a reason it cannot be used.
+// "Name: value" → [name, value], or a reason it cannot be used. The reason never quotes the line:
+// a mistyped header may hold the secret in its name part.
 export function parseHeader(line: string): { name: string; value: string } | { error: string } {
   const at = line.indexOf(":");
   if (at < 1) return { error: 'must look like "Name: value"' };
   const name = line.slice(0, at).trim();
   const value = line.slice(at + 1).trim();
-  if (!headerName.test(name)) return { error: `"${name}" is not a header name` };
+  if (!headerName.test(name)) return { error: "has an invalid header name" };
   if (!value) return { error: "has no value after the colon" };
   return { name, value };
 }

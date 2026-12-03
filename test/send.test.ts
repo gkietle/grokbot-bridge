@@ -13,6 +13,13 @@ test("parseHeader takes a Name: value line", () => {
   assert.ok("error" in parseHeader("X-Key:"));
 });
 
+test("parseHeader never quotes the line it rejects", () => {
+  for (const line of ["Bearer secret-123: x", "secret-123", "X-Key: "]) {
+    const parsed = parseHeader(line);
+    assert.ok("error" in parsed && !parsed.error.includes("secret"), line);
+  }
+});
+
 test("key sends Authorization and X-Automation-Key; header replaces the same name", () => {
   assert.deepEqual(headersFor({ url: "", key: "k1", header: "" }), {
     "Content-Type": "application/json",
@@ -38,10 +45,12 @@ test("a key or header that cannot be an HTTP header fails without naming it", ()
   }
 });
 
-test("reasonOf shows a SendError's text and only the class name of anything else", () => {
+test("reasonOf shows a SendError's text and nothing of any other error", () => {
   assert.equal(reasonOf(new SendError("1 try failed (HTTP 401)")), "1 try failed (HTTP 401)");
-  assert.equal(reasonOf(new TypeError("https://hook.example/secret")), "internal error (TypeError)");
-  assert.equal(reasonOf("text"), "internal error (unknown)");
+  const named = new TypeError("https://hook.example/secret");
+  named.name = "secret-name";
+  assert.equal(reasonOf(named), "internal error");
+  assert.equal(reasonOf("text"), "internal error");
 });
 
 test("delivers once on 2xx with the headers and body", async () => {

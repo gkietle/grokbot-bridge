@@ -10,10 +10,9 @@ const timeoutMs = 8_000;
 // Waits before each retry; the bot's side never retries.
 const backoffMs = [1_000, 3_000];
 
-// What went wrong, safe to show: a SendError's text, otherwise only the error's class name.
+// What went wrong, safe to show: a SendError's text; nothing of any other error.
 export function reasonOf(error: unknown): string {
-  if (error instanceof SendError) return error.message;
-  return `internal error (${error instanceof Error ? error.name : "unknown"})`;
+  return error instanceof SendError ? error.message : "internal error";
 }
 
 // The error code only: a message may carry the address it failed to reach.

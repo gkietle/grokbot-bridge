@@ -100,10 +100,30 @@ test("grokbot_send hides the text of unexpected errors", async () => {
   }, { text: "hi" });
   assert.equal(invalid.text, "Not delivered: the grokbot-bridge settings are invalid.");
   const unexpected = await send(async () => {
-    throw new Error(`cannot read ${url} with ${key}`);
+    const error = new Error(`cannot read ${url} with ${key}`);
+    error.name = key;
+    throw error;
   }, { text: "hi" });
-  assert.equal(unexpected.text, "Not delivered: internal error (Error).");
+  assert.equal(unexpected.text, "Not delivered: internal error.");
   assertNoSecret(unexpected.text, url);
+});
+
+test("a stored header with the secret in its name part stays out of results and logs", async (t) => {
+  const logged: string[] = [];
+  t.mock.method(console, "error", (line: string) => logged.push(line));
+  const hook = await webhook([200]);
+  try {
+    const settings = { ...base, url: hook.url, key: "", header: `Bearer ${key}: x` };
+    const result = await send(settings, { text: "hi" });
+    assert.equal(result.text, 'Not delivered: the header setting has an invalid header name.');
+    assertNoSecret(result.text, hook.url);
+    const test = await sendTest(async () => settings);
+    assertNoSecret(test.message, hook.url);
+    assert.ok(logged.length > 0 && logged.every((line) => !line.includes(key) && !line.includes(hook.url)));
+    assert.equal(hook.got.length, 0);
+  } finally {
+    hook.close();
+  }
 });
 
 test("Send test posts a test message that wants no reply", async () => {
