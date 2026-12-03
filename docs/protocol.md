@@ -22,16 +22,15 @@ sequenceDiagram
 
 ## Request
 
-`POST <Webhook URL>` with these headers. The plugin sends only when the URL parses and is `https://`.
+`POST <Webhook URL>` with these headers, besides the ones fetch adds itself (`Host`, `Content-Length` and so on). The plugin sends only while the URL is `https://` with an ASCII host, no user info, whitespace, backslash or `#`, and a key is saved for that exact URL.
 
-| Header             | Value                | When                                   |
-| ------------------ | -------------------- | -------------------------------------- |
-| `Content-Type`     | `application/json`   | Always, unless the Header replaces it  |
-| `Authorization`    | `Bearer <Key>`       | Key is set                             |
-| `X-Automation-Key` | `<Key>`              | Key is set                             |
-| `<Name>`           | `<value>`            | Header is set to the line `Name: value` |
+| Header                    | Value              | When                                              |
+| ------------------------- | ------------------ | ------------------------------------------------- |
+| `Content-Type`            | `application/json` | Always                                            |
+| `Authorization`           | `Bearer <key>`     | *Auth header* is `Authorization` (the default)    |
+| `<Auth header>`           | `<key>`            | *Auth header* is any other name, e.g. `X-Automation-Key` |
 
-The Header setting replaces any header of the same name (compared without case), so `Authorization: Token abc` replaces the Bearer header the Key would send.
+The key is never sent in more than one header. *Auth header* may not be `Content-Type`, `Content-Length`, `Host`, `Connection`, `Keep-Alive`, `Transfer-Encoding`, `Upgrade`, `Expect`, `TE` or `Trailer`.
 
 ## Body
 

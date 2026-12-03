@@ -1,10 +1,13 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import { parseHeader } from "../shared/settings.ts";
+import { type BridgeSettings, headerNameProblem } from "../shared/settings.ts";
 
 // Thrown with text that names no secret, URL or address: it goes back to the agent as is.
 export class SendError extends Error {}
 
-export type Webhook = { url: string; key: string; header: string };
+// The settings with the key stored for the saved URL, "" when none is.
+export type SettingsWithKey = BridgeSettings & { key: string };
+
+export type Webhook = { url: string; key: string; authHeader: string };
 
 const timeoutMs = 8_000;
 // Waits before each retry; the bot's side never retries.
@@ -22,23 +25,16 @@ function failure(error: unknown): string {
   return typeof code === "string" && /^[A-Z_]+$/.test(code) ? `network error ${code}` : "network error";
 }
 
+// One auth header: Authorization carries "Bearer <key>", any other name carries the key as is.
 export function headersFor(webhook: Webhook): Record<string, string> {
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
-  if (webhook.key) {
-    headers.Authorization = `Bearer ${webhook.key}`;
-    headers["X-Automation-Key"] = webhook.key;
-  }
-  if (webhook.header) {
-    const parsed = parseHeader(webhook.header);
-    if ("error" in parsed) throw new SendError(`the header setting ${parsed.error}`);
-    for (const name of Object.keys(headers)) if (name.toLowerCase() === parsed.name.toLowerCase()) delete headers[name];
-    headers[parsed.name] = parsed.value;
-  }
+  if (headerNameProblem(webhook.authHeader)) throw new SendError("the Auth header setting is not a header name the plugin can send");
+  const value = webhook.authHeader.toLowerCase() === "authorization" ? `Bearer ${webhook.key}` : webhook.key;
+  const headers: Record<string, string> = { "Content-Type": "application/json", [webhook.authHeader]: value };
   try {
     new Headers(headers);
   } catch {
     // fetch would reject the same values on every try, as a "network error".
-    throw new SendError("the key or header setting has characters an HTTP header cannot carry");
+    throw new SendError("the saved key has characters an HTTP header cannot carry");
   }
   return headers;
 }
