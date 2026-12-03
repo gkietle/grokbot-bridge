@@ -4,14 +4,14 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "node --test grokbot-bridge.test.ts"
+    "test": "node --test \"test/*.test.ts\""
   },
   "devDependencies": {
     "@getpaseo/plugin": "0.19.0",
     "@types/node": "^24.0.0",
+    "@types/react": "^19.0.0",
     "typescript": "^5.9.3",
-    "zod": "^4.4.3",
-    "@types/react": "^19.0.0"
+    "zod": "^4.4.3"
   },
   "files": [
     "paseo-plugin.json",

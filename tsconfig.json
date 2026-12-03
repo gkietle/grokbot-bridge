@@ -7,9 +7,12 @@
     "types": ["node"],
     "jsx": "react-jsx",
     "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
     "skipLibCheck": true,
     "noEmit": true,
     "allowImportingTsExtensions": true
   },
-  "include": ["*.ts", "*.tsx", "shared/*.ts", "server/*.ts", "client/*.tsx"]
+  "include": ["*.ts", "*.tsx", "shared/*.ts", "server/*.ts", "client/*.tsx", "test/*.ts"]
 }
