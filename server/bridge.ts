@@ -44,11 +44,33 @@ function webhookOf(settings: BridgeSettings): Webhook {
   return { url: settings.url, key: settings.key, header: settings.header };
 }
 
+const minuteMs = 60_000;
+export const perAgentPerMinute = 6;
+export const perHostPerMinute = 30;
+
+// Counts a send from an agent, or throws a SendError when it would exceed a limit.
+export type Limit = (agentId: string) => void;
+
+// At most perAgentPerMinute sends from one agent and perHostPerMinute from all agents in any 60 s,
+// so a looping agent cannot keep waking the bot. A refused send does not count.
+export function rateLimit(now = Date.now): Limit {
+  let recent: { at: number; agentId: string }[] = [];
+  return (agentId) => {
+    const at = now();
+    recent = recent.filter((send) => send.at > at - minuteMs);
+    if (recent.length >= perHostPerMinute) throw new SendError(`rate limit, at most ${perHostPerMinute} messages a minute from all agents`);
+    if (recent.filter((send) => send.agentId === agentId).length >= perAgentPerMinute) {
+      throw new SendError(`rate limit, at most ${perAgentPerMinute} messages a minute from one agent`);
+    }
+    recent.push({ at, agentId });
+  };
+}
+
 const tries = (n: number) => `${n} ${n === 1 ? "try" : "tries"}`;
 
 // `bot` is the settings at agent open, for the tool's wording; each send reads them again,
 // so a change in Settings applies to the next send without a reload.
-export function sendTool(role: string | null, bot: BridgeSettings, read: ReadSettings) {
+export function sendTool(role: string | null, bot: BridgeSettings, read: ReadSettings, limit: Limit) {
   return defineAgentTool({
     name: "grokbot_send",
     title: `Send a message to ${bot.botName}`,
@@ -67,6 +89,7 @@ export function sendTool(role: string | null, bot: BridgeSettings, read: ReadSet
         const settings = await read();
         if (text.length > settings.textMax) throw new SendError(`text is ${text.length} characters, the limit is ${settings.textMax}`);
         const webhook = webhookOf(settings);
+        limit(agent.id);
         const message: Message = {
           v: protocolVersion,
           id,

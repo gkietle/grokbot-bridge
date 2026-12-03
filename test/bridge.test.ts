@@ -3,8 +3,12 @@ import { test } from "node:test";
 import type { AgentToolContext, AgentToolResult } from "@getpaseo/plugin/server";
 import {
   agentInstructions,
+  type Limit,
   type Message,
   newId,
+  perAgentPerMinute,
+  perHostPerMinute,
+  rateLimit,
   sendTest,
   sendTool,
 } from "../server/bridge.ts";
@@ -21,9 +25,10 @@ async function send(
   settings: BridgeSettings | (() => Promise<BridgeSettings>),
   input: Record<string, unknown>,
   role: string | null = "builder",
+  limit: Limit = rateLimit(),
 ) {
   const read = typeof settings === "function" ? settings : async () => settings;
-  const tool = sendTool(role, base, read);
+  const tool = sendTool(role, base, read, limit);
   const context = { agent, signal: new AbortController().signal } as unknown as AgentToolContext;
   return (await tool.execute({ reply: true, ...input }, context)) as AgentToolResult;
 }
@@ -126,6 +131,39 @@ test("a stored header with the secret in its name part stays out of results and 
   assertNoSecret(test.message, hook.url);
   assert.ok(logged.length > 0 && logged.every((line) => !line.includes(key) && !line.includes(hook.url)));
   assert.equal(hook.got.length, 0);
+});
+
+test("the rate limit allows 6 sends a minute per agent and 30 from all agents", () => {
+  assert.equal(perAgentPerMinute, 6);
+  assert.equal(perHostPerMinute, 30);
+  let now = 0;
+  const limit = rateLimit(() => now);
+  for (let i = 0; i < 6; i++) limit("a");
+  assert.throws(() => limit("a"), { message: "rate limit, at most 6 messages a minute from one agent" });
+  // A refused send does not count, and another agent is not held back.
+  for (let i = 0; i < 6; i++) limit(`b${i % 2}`);
+  now = 59_999;
+  assert.throws(() => limit("a"), SendError);
+  now = 60_000;
+  limit("a");
+  for (let i = 0; i < 29; i++) limit(`c${i}`);
+  assert.throws(() => limit("d"), { message: "rate limit, at most 30 messages a minute from all agents" });
+});
+
+test("grokbot_send refuses a send over the rate limit without posting it", async (t) => {
+  const hook = httpsWebhook(t, [200]);
+  const limit = rateLimit();
+  for (let i = 0; i < perAgentPerMinute; i++) {
+    assert.equal((await send({ ...base, url: hook.url }, { text: `m${i}` }, "builder", limit)).isError, undefined);
+  }
+  const over = await send({ ...base, url: hook.url }, { text: "one more" }, "builder", limit);
+  assert.equal(over.isError, true);
+  assert.equal(over.text, "Not delivered: rate limit, at most 6 messages a minute from one agent.");
+  assert.equal(hook.got.length, perAgentPerMinute);
+  // A send refused for its settings does not use up the limit.
+  const fresh = rateLimit();
+  for (let i = 0; i < 10; i++) await send({ ...base, url: "" }, { text: "hi" }, "builder", fresh);
+  assert.equal((await send({ ...base, url: hook.url }, { text: "hi" }, "builder", fresh)).isError, undefined);
 });
 
 test("Send test posts a test message that wants no reply", async (t) => {
