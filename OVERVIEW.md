@@ -16,12 +16,12 @@ The bot needs instructions that follow this protocol. The settings screen has a 
 - A bot routine that a webhook POST can start and that can reach this daemon with Paseo's MCP tools, at least `send_agent_prompt`; for example, a Grok routine with a Paseo connector. The routine's account and connector are set up in the bot's service.
 - In the plugin settings: the routine's webhook URL (https), and its key or a whole header line. **Send test** sends one test message and shows the result.
 
-Installing the plugin gives every agent the tool, including agents already open. After turning **Enabled** back on or changing **Bot name**, an open agent gets the change when it next opens.
+Installing the plugin gives every agent but background helpers the tool, including agents already open. After turning **Enabled** back on or changing **Bot name**, an open agent gets the change when it next opens.
 
 ## Settings
 
 - **Enabled**: off stops the tool for agents that open later and refuses all sends.
-- **Webhook URL**: the routine's POST URL, https only. A URL on another host removes the saved Key and Header unless you type them again.
+- **Webhook URL**: the routine's POST URL, https only. A URL with another scheme, host or port removes the saved Key and Header unless you type them again.
 - **Key**: sent as `Authorization: Bearer <key>` and `X-Automation-Key: <key>`.
 - **Header**: one `Name: value` line, sent as is; it replaces a header of the same name.
 - **Bot name**: the name agents see in the tool.
@@ -37,7 +37,7 @@ Installing the plugin gives every agent the tool, including agents already open.
 
 ## Limits
 
-- Every agent on the daemon can send, and the plugin does not check what an agent writes. The bot's instructions decide what it does with a message; the supplied routine prompt treats messages as requests from colleagues, never as the owner's approval.
+- Every agent on the daemon except background helpers can send, and the plugin does not check what an agent writes. The bot's instructions decide what it does with a message; the supplied routine prompt treats messages as requests from colleagues, never as the owner's approval.
 - At most 6 messages a minute from one agent and 30 from all agents; a send over either is refused.
 - A send waits at most 8 seconds per try and is retried twice on a network error, a timeout or an HTTP 5xx. It is not retried on a redirect or an HTTP 4xx.
 - One webhook per daemon.

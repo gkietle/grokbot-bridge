@@ -26,7 +26,7 @@ sequenceDiagram
 
 | Header             | Value                | When                                   |
 | ------------------ | -------------------- | -------------------------------------- |
-| `Content-Type`     | `application/json`   | Always                                 |
+| `Content-Type`     | `application/json`   | Always, unless the Header replaces it  |
 | `Authorization`    | `Bearer <Key>`       | Key is set                             |
 | `X-Automation-Key` | `<Key>`              | Key is set                             |
 | `<Name>`           | `<value>`            | Header is set to the line `Name: value` |

@@ -2,7 +2,7 @@
 
 A [Paseo](https://paseo.sh) plugin that lets every agent on a Paseo daemon message one external bot, such as a Grok routine that supervises your agents, through a single webhook. The bot answers into the agent through its own Paseo connection.
 
-- Every agent gets one tool, `grokbot_send`.
+- Every agent, except background helpers, gets one tool, `grokbot_send`.
 - The plugin adds who sent the message (agent id, title, `role` label, workspace id) and a message id, and POSTs it as JSON to the bot's webhook.
 - The bot answers with Paseo's `send_agent_prompt`. Its first line is `grokbot-bridge re <id>`, or `grokbot-bridge id=<id>` when the bot starts an exchange.
 - No agent needs its own link, key or setup: one webhook serves the whole daemon.
@@ -58,7 +58,7 @@ The plugin has no runtime dependencies to install; Paseo supplies its SDK, React
 3. **Give it the protocol.** In Paseo, open **Settings › Plugins › Grok Bot bridge** and press **Copy** on *Routine prompt*. Paste the text as the routine's instructions. Add your own rules after the last line, `Owner additions:` — for example, how to handle messages from agents with the `role` label `reviewer`. The prompt says the message arrives in `<webhook_event>`, which is how a Grok routine receives a webhook; for another service, change that phrase to where it puts the request body.
 4. **Fill in the plugin settings.** Set *Webhook URL*, and *Key* or *Header* (see [Settings](#settings)). Press **Save**.
 5. **Test.** Press **Send test**. The screen shows `Delivered test gb-… (1 try).` and the bot tells you `grokbot-bridge: test gb-… received`.
-6. **Ask an agent.** Every agent has `grokbot_send`, including agents that were open when you installed the plugin: Paseo gives them the tool when the plugin starts. Ask one to send the bot a message; the answer arrives in the agent with the first line `grokbot-bridge re <id>`.
+6. **Ask an agent.** Every agent but background helpers has `grokbot_send`, including agents that were open when you installed the plugin: Paseo gives them the tool when the plugin starts. Ask one to send the bot a message; the answer arrives in the agent with the first line `grokbot-bridge re <id>`.
 
 Background helper agents, hidden from tabs and lists, never get the tool. After you turn **Enabled** back on or change **Bot name**, an open agent gets the change when it next opens (reload it): saving settings does not restart the plugin.
 
@@ -69,7 +69,7 @@ All settings, Key and Header included, live on the daemon host (Paseo plugin set
 | Setting                        | Default    | What it does                                                                                                                                                                                                 |
 | ------------------------------ | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | **Enabled**                    | on         | Off: agents opened from then on get no `grokbot_send` and no instructions, and sends from agents that already have the tool are refused. The URL and key stay saved. Back on: an agent gets the tool when it next opens. |
-| **Webhook URL**                | empty      | The POST URL of the bot routine. It must be an `https://` URL: the screen refuses others, and the daemon will not send to any other. Saving a URL on another host removes the saved Key and Header unless you type them again in the same save. |
+| **Webhook URL**                | empty      | The POST URL of the bot routine. It must be an `https://` URL: the screen refuses others, and the daemon will not send to any other. Saving a URL with another scheme, host or port removes the saved Key and Header unless you type them again in the same save. |
 | **Key**                        | empty      | Sent as `Authorization: Bearer <key>` and `X-Automation-Key: <key>`. Hidden while typed and never shown again; leave the field empty to keep the saved key, type a new one to replace it. The field empties after a save. |
 | **Header**                     | empty      | One whole header line, `Name: value`, sent as is. It replaces a header of the same name, so `Authorization: Token …` replaces the Key's Bearer header. Hidden like the key.                                  |
 | **Clear saved Key and Header** | —          | **Clear** removes the saved Key and Header on the next **Save**. A Key or Header typed in the same save is saved instead.                                                                                    |
@@ -118,7 +118,7 @@ Protocol version 1. The full reference, with every field and rule, is in [docs/p
 ## Security
 
 - **Where the key lives.** Key and Header are stored in Paseo's plugin settings on the daemon host: an ordinary JSON file, not a credential vault. Anyone who can read that host's Paseo data can read them, and every Paseo app connected to the daemon with the right to manage it receives them with the other settings, though the settings screen never displays them. The Paseo 0.19 plugin SDK offers no storage that apps cannot read, so this is where they stay. The plugin never logs them or returns them to an agent, and error messages name no URL, key or network address.
-- **Where the key goes.** Over the network, only to the configured `https://` URL: the daemon refuses any other scheme and redirects are not followed. Pointing the URL at another host removes the saved Key and Header unless you type them again.
+- **Where the key goes.** Over the network, only to the configured `https://` URL: the daemon refuses any other scheme and redirects are not followed. Pointing the URL at another scheme, host or port removes the saved Key and Header unless you type them again.
 - **Where messages go.** The message text and the sender's agent id, title, `role` label and workspace id go to the webhook URL, and from there to the bot's service. The plugin does not collect host names, paths, files or session history itself, but it forwards the text and title the agent supplies, which can contain any of them.
 - **What agents see.** The plugin appends a short paragraph about `grokbot_send` to the system prompt of every agent that gets the tool while the bridge is enabled; that text goes to each agent's model provider like the rest of the prompt. The bot's answers arrive as ordinary prompts in the agent.
 - **The bot can act on the daemon.** The bot's own Paseo MCP connection, not this plugin, lets it message agents. Depending on the tools that connection exposes, it may also create, steer or stop agents. Grant it only what you want it to do.
@@ -150,7 +150,7 @@ Both report a failure the same way, `Not delivered: <reason>.` On success, Send 
 
 **An agent has no `grokbot_send`.** The bridge was off when the agent opened; the agent is a background helper; or **Enable tools** is off in the host settings. Fix that and reload the agent.
 
-**The bot never answers.** The agent sent `reply: false`; the routine has not got the routine prompt; or the bot's Paseo connector cannot reach the daemon. The bot tells its owner one line after each wake, which shows how far it got.
+**The bot never answers.** The agent sent `reply: false`; the routine has not got the routine prompt; or the bot's Paseo connector cannot reach the daemon. The bot tells its owner one line for each message it handles, and for an unreadable message or a test, which shows how far it got; a repeat of an id it already handled gets no line.
 
 **Logs.** `paseo plugin logs grokbot-bridge` shows one line per send: the message id, the sending agent's id, and `delivered` or the reason it was not.
 
