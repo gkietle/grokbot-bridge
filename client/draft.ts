@@ -3,20 +3,28 @@ import type { BridgeSettings } from "../shared/settings";
 // Drafts as typed; Message length stays text until it is checked.
 export type Edits = Partial<Omit<BridgeSettings, "textMax">> & { textMax?: string };
 
-// The host and port a URL points to, as typed; "" when there is none.
-function hostOf(url: string): string {
-  return /^[a-z][a-z0-9+.-]*:\/\/([^/?#\s]*)/i.exec(url.trim())?.[1].toLowerCase() ?? "";
+const defaultPorts: Record<string, string> = { https: "443", http: "80" };
+
+// The origin of a URL as typed, "scheme://host:port" lowercased with the scheme's default port
+// filled in; "" when it has none. Parsed by hand: the app's runtime may lack a full URL class.
+function originOf(url: string): string {
+  const match = /^([a-z][a-z0-9+.-]*):\/\/(?:[^/?#@\s]*@)?(\[[^\]/?#\s]*\]|[^/?#:\s]*)(?::(\d*))?(?=[/?#]|$)/i.exec(url.trim());
+  if (!match?.[2]) return "";
+  const scheme = match[1].toLowerCase();
+  return `${scheme}://${match[2].toLowerCase()}:${match[3] || defaultPorts[scheme] || ""}`;
 }
 
-// Whether the saved Key and Header still go with the URL: not when it now points to another
-// host, so a credential never reaches a host it was not typed for. Before any URL is saved, a
-// saved credential is meant for the first one.
+// Whether the saved Key and Header still go with the URL: only while its origin (scheme, host,
+// port) stays the same, so a credential never reaches an origin it was not typed for. Before any
+// URL is saved, a saved credential is meant for the first one.
 export function keepsCredentials(savedUrl: string, url: string): boolean {
-  return !savedUrl.trim() || hostOf(savedUrl) === hostOf(url);
+  if (!savedUrl.trim()) return true;
+  const saved = originOf(savedUrl);
+  return saved !== "" && saved === originOf(url);
 }
 
 // The settings a Save stores. The Key and Header fields never show the saved values, so an empty
-// field keeps the saved one, unless Clear was pressed or the URL moved to another host.
+// field keeps the saved one, unless Clear was pressed or the URL moved to another origin.
 export function draftValues(saved: BridgeSettings, edits: Edits, clear: boolean): BridgeSettings {
   const url = (edits.url ?? saved.url).trim();
   const keep = !clear && keepsCredentials(saved.url, url);

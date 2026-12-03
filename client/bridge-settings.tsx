@@ -142,7 +142,7 @@ export function BridgeSettingsScreen() {
           label="Save"
           hint={
             settings.saveError ??
-            "Applies to the next send. A new bot name reaches an agent when it next opens. A URL on another host removes the saved Key and Header unless you type them again."
+            "Applies to the next send. A new bot name reaches an agent when it next opens. A URL with another scheme, host or port removes the saved Key and Header unless you type them again."
           }
           actionLabel={settings.saving ? "Saving…" : "Save"}
           disabled={!dirty || !!urlError || !!headerError || !!lengthError || settings.saving}

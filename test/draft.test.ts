@@ -5,17 +5,26 @@ import type { BridgeSettings } from "../shared/settings.ts";
 
 const saved: BridgeSettings = { enabled: true, url: "https://bot.example/hook/1", key: "old-key", header: "X-Old: v", botName: "Grok Bot", textMax: 8000 };
 
-test("an empty Key or Header field keeps the saved one while the URL stays on its host", () => {
+test("an empty Key or Header field keeps the saved one while the URL keeps its origin", () => {
   assert.deepEqual(draftValues(saved, {}, false), saved);
   const moved = draftValues(saved, { url: " https://BOT.example/hook/2 " }, false);
   assert.equal(moved.url, "https://BOT.example/hook/2");
   assert.equal(moved.key, "old-key");
   assert.equal(moved.header, "X-Old: v");
   assert.equal(draftValues(saved, { key: " new-key " }, false).key, "new-key");
+  for (const [from, to] of [
+    ["https://bot.example:443/a", "https://bot.example/b"],
+    ["https://bot.example/a", "https://bot.example:443"],
+    ["https://bot.example:8443/a", "https://bot.example:8443/b?x=1"],
+    ["https://user@bot.example/a", "https://bot.example/a"],
+    ["https://[::1]:8443/a", "https://[::1]:8443/b"],
+  ]) {
+    assert.equal(keepsCredentials(from, to), true, `${from} -> ${to}`);
+  }
 });
 
-test("a URL on another host drops the saved Key and Header unless they are typed in the same save", () => {
-  for (const url of ["https://other.example/hook/1", "https://bot.example:8443/hook/1", "https://user@bot.example/hook/1", ""]) {
+test("a URL on another origin drops the saved Key and Header unless they are typed in the same save", () => {
+  for (const url of ["https://other.example/hook/1", "https://bot.example:8443/hook/1", "http://bot.example/hook/1", "https://bot.example.evil/hook", "nonsense", ""]) {
     const next = draftValues(saved, { url }, false);
     assert.equal(next.key, "", url);
     assert.equal(next.header, "", url);
@@ -23,6 +32,9 @@ test("a URL on another host drops the saved Key and Header unless they are typed
   const retyped = draftValues(saved, { url: "https://other.example/hook", header: "X-New: w" }, false);
   assert.equal(retyped.key, "");
   assert.equal(retyped.header, "X-New: w");
+  // From an http URL restored into the settings to the https one, or from a URL that does not parse.
+  assert.equal(keepsCredentials("http://bot.example/hook", "https://bot.example/hook"), false);
+  assert.equal(keepsCredentials("not a url", "not a url"), false);
 });
 
 test("a credential saved before any URL goes with the first URL", () => {
