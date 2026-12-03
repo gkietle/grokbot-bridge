@@ -229,6 +229,14 @@ test("the routine prompt speaks the version and fields the plugin sends", () => 
   assert.ok(routineTemplate.trimEnd().endsWith("Owner additions:"));
 });
 
+test("the routine prompt checks the version before the v1 fields", () => {
+  const rule = (n: number) => routineTemplate.split("\n").find((line) => line.startsWith(`${n}. `)) ?? "";
+  assert.match(rule(1), /not JSON, or v is missing/);
+  assert.doesNotMatch(rule(1), /text/);
+  assert.match(rule(2), /v is not 1/);
+  assert.match(rule(3), /id or text is missing/);
+});
+
 test("agent instructions name the tool and both first lines, and do not trust a first line", () => {
   const text = agentInstructions("Ops Bot");
   assert.ok(text.includes("grokbot_send"));
