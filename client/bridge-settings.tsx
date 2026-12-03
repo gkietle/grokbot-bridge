@@ -4,7 +4,7 @@ import { useState } from "react";
 import { protocolVersion, routineTemplate } from "../shared/routine";
 import { type BridgeSettings, bridgeSettings, parseHeader, testRpc } from "../shared/settings";
 
-// Secret fields (key, header) start empty and are hidden while typed; empty keeps the saved value.
+// Drafts as typed; Message length stays text until it is checked.
 type Edits = Partial<Omit<BridgeSettings, "textMax">> & { textMax?: string };
 
 export function BridgeSettingsScreen() {
@@ -13,7 +13,8 @@ export function BridgeSettingsScreen() {
   const [edits, setEdits] = useState<Edits>({});
   const [test, setTest] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
-  // An empty secret field keeps the saved value; Clear marks it to be removed on Save.
+  // The secret fields (Key, Header) start empty and never show the saved value, so an empty field
+  // keeps it; Clear marks both to be removed on Save.
   const [clear, setClear] = useState({ key: false, header: false });
   const [copied, setCopied] = useState<string | null>(null);
 
