@@ -84,8 +84,8 @@ What `grokbot_send` returns:
 
 - Accepted, `reply: false`: `Accepted <id> by the webhook.`
 - Accepted, `reply: true`: the same, then `That is not an answer: if the bot sends one, it comes later as a message whose first line is "grokbot-bridge re <id>". If none comes, carry on; before you repeat anything with consequences, ask the bot whether <id> was handled.`
-- Failed after the webhook was tried (3xx, 4xx, 5xx, timeout, network error): `Not delivered: <reason>. If the webhook woke the bot before failing, an answer starting "grokbot-bridge re <id>" can still arrive. Before you repeat anything with consequences, ask the bot whether <id> was handled.`
-- Refused before anything was sent (turned off, not configured, too long, rate limit): `Not delivered: <reason>.` with no id, because no message went out.
+- Failed after the webhook was tried (3xx, 4xx, 5xx, timeout, network error): `Not delivered: <reason>. The webhook may still have woken the bot with <id>.`, then, only when `reply` is true, `An answer starting "grokbot-bridge re <id>" can then still arrive.`, then `Before you repeat anything with consequences, ask the bot whether <id> was handled.`
+- Refused before anything was sent (turned off, not configured, too long, rate limit, an invalid key or header setting): `Not delivered: <reason>.` with no id, because no message went out.
 
 The plugin never sees the bot's answer, so a 2xx says only that the webhook took the message.
 
@@ -122,6 +122,6 @@ After each message handled under rule 6 it tells its owner one line: the sender 
 
 - `v` is an integer. Version 1 is the first.
 - Adding an optional field does not change the version; readers ignore unknown fields.
-- Removing an optional field does not change the version either: readers already handle its absence.
-- Changing the meaning of a field, removing a required one, or making one required raises the version. The plugin and the routine prompt in `shared/routine.ts` change together.
+- Changing the meaning of a field, removing one, or making one required raises the version.
+- One exception, before the first release: version 1 dropped the optional field of the bot-started exchange without a version change. A routine prompt written with it treats every message as a fresh request, which is still right. The plugin and the routine prompt in `shared/routine.ts` change together.
 - The routine prompt checks `v` before any other field, so a later version that changes or drops `text` still gets the upgrade message. On a version it does not handle it tells its owner to copy the current routine prompt from the plugin settings, and does nothing else.

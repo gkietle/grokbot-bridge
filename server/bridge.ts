@@ -3,7 +3,7 @@ import { defineAgentTool } from "@getpaseo/plugin/server";
 import { z } from "zod";
 import { protocolVersion } from "../shared/routine.ts";
 import type { BridgeSettings } from "../shared/settings.ts";
-import { SendError, postWebhook, reasonOf, type Webhook } from "./send.ts";
+import { SendError, headersFor, postWebhook, reasonOf, type Webhook } from "./send.ts";
 
 export const prefix = "grokbot-bridge";
 const settingsPath = "Settings > Plugins > Grok Bot bridge";
@@ -20,7 +20,7 @@ export type Message = {
   text: string;
 };
 
-// Opaque to the bot: the send time and 48 random bits, so ids sent in the same second do not collide.
+// Opaque to the bot: the send time and 48 random bits, so ids sent in the same second are very unlikely to collide.
 export function newId(now = new Date()): string {
   const stamp = now.toISOString().replace(/[-:]/g, "").replace(/\..*$/, "").replace("T", "-");
   return `gb-${stamp}-${randomBytes(6).toString("hex")}`;
@@ -71,6 +71,12 @@ const noAnswerYet = (id: string) =>
   `That is not an answer: if the bot sends one, it comes later as a message whose first line is "${prefix} re ${id}". ` +
   `If none comes, carry on; before you repeat anything with consequences, ask the bot whether ${id} was handled.`;
 
+// A failure after a POST: the webhook may still have woken the bot, so the id stays useful.
+const mayHaveWoken = (id: string, reply: boolean) =>
+  ` The webhook may still have woken the bot with ${id}.` +
+  (reply ? ` An answer starting "${prefix} re ${id}" can then still arrive.` : "") +
+  ` Before you repeat anything with consequences, ask the bot whether ${id} was handled.`;
+
 const tries = (n: number) => `${n} ${n === 1 ? "try" : "tries"}`;
 
 // `bot` is the settings at agent open, for the tool's wording; each send reads them again,
@@ -103,15 +109,15 @@ export function sendTool(role: string | null, bot: BridgeSettings, read: ReadSet
           reply,
           text,
         };
+        headersFor(webhook); // A header setting that fails here never reaches the webhook.
         posted = true;
         const n = await postWebhook(webhook, JSON.stringify(message), signal);
-        console.log(`${prefix}: ${id} from ${agent.id} accepted (${tries(n)})`);
+        console.log(`${prefix}: ${id} from ${agent.id} delivered (${tries(n)})`);
         return { text: `Accepted ${id} by the webhook.${reply ? ` ${noAnswerYet(id)}` : ""}` };
       } catch (error) {
         const reason = reasonOf(error);
         console.error(`${prefix}: ${id} from ${agent.id} not delivered: ${reason}`);
-        const late = ` If the webhook woke the bot before failing, an answer starting "${prefix} re ${id}" can still arrive. Before you repeat anything with consequences, ask the bot whether ${id} was handled.`;
-        return { isError: true, text: `Not delivered: ${reason}.${posted ? late : ""}` };
+        return { isError: true, text: `Not delivered: ${reason}.${posted ? mayHaveWoken(id, reply) : ""}` };
       }
     },
   });

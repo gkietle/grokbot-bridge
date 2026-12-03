@@ -51,8 +51,10 @@ test("10,000 ids made in the same second are unique", () => {
 });
 
 // What grokbot_send adds to a failure once the webhook was tried, so a late answer can be matched.
-const late = (id: string) =>
-  ` If the webhook woke the bot before failing, an answer starting "grokbot-bridge re ${id}" can still arrive. Before you repeat anything with consequences, ask the bot whether ${id} was handled.`;
+const late = (id: string, reply = true) =>
+  ` The webhook may still have woken the bot with ${id}.` +
+  (reply ? ` An answer starting "grokbot-bridge re ${id}" can then still arrive.` : "") +
+  ` Before you repeat anything with consequences, ask the bot whether ${id} was handled.`;
 
 test("grokbot_send posts a protocol v1 body with the sender", async (t) => {
   const hook = httpsWebhook(t, [200]);
@@ -146,6 +148,11 @@ test("grokbot_send reports a failed webhook without the URL or key", async (t) =
   const { id } = JSON.parse(hook.got[0].body) as Message;
   assert.equal(result.text, `Not delivered: 1 try failed (HTTP 401).${late(id)}`);
   assertNoSecret(result.text, hook.url);
+  // The bot never answers a message with reply false, so no answer is promised for it.
+  const quiet = await send({ ...base, url: hook.url }, { text: "done", reply: false });
+  const second = JSON.parse(hook.got[1].body) as Message;
+  assert.equal(quiet.text, `Not delivered: 1 try failed (HTTP 401).${late(second.id, false)}`);
+  assert.doesNotMatch(quiet.text ?? "", /answer/);
 });
 
 test("grokbot_send hides the text of unexpected errors", async () => {
@@ -169,7 +176,8 @@ test("a stored header with the secret in its name part stays out of results and 
   const hook = httpsWebhook(t, [200]);
   const settings = { ...base, url: hook.url, key: "", header: `Bearer ${key}: x` };
   const result = await send(settings, { text: "hi" });
-  assert.match(result.text ?? "", /^Not delivered: the header setting has an invalid header name\. If the webhook woke the bot before failing, /);
+  // Refused before any POST, so the result carries no id and no talk of a late answer.
+  assert.equal(result.text, "Not delivered: the header setting has an invalid header name.");
   assertNoSecret(result.text, hook.url);
   const test = await sendTest(async () => settings);
   assertNoSecret(test.message, hook.url);
