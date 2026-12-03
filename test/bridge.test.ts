@@ -40,9 +40,19 @@ function assertNoSecret(text: string | undefined, url: string) {
   assert.ok(text && !text.includes(url) && !text.includes(key), text);
 }
 
-test("newId is a timestamp and a random suffix", () => {
-  assert.match(newId(new Date("2026-12-03T09:08:07.123Z")), /^gb-20261203-090807-[0-9a-f]{4}$/);
+test("newId is a timestamp and 12 random hex digits", () => {
+  assert.match(newId(new Date("2026-12-03T09:08:07.123Z")), /^gb-20261203-090807-[0-9a-f]{12}$/);
 });
+
+test("10,000 ids made in the same second are unique", () => {
+  const now = new Date("2026-12-03T09:08:07.123Z");
+  const ids = Array.from({ length: 10_000 }, () => newId(now));
+  assert.equal(new Set(ids).size, ids.length);
+});
+
+// What grokbot_send adds to a failure once the webhook was tried, so a late answer can be matched.
+const late = (id: string) =>
+  ` If the webhook woke the bot before failing, an answer starting "grokbot-bridge re ${id}" can still arrive. Before you repeat anything with consequences, ask the bot whether ${id} was handled.`;
 
 test("grokbot_send posts a protocol v1 body with the sender", async (t) => {
   const hook = httpsWebhook(t, [200]);
@@ -51,24 +61,55 @@ test("grokbot_send posts a protocol v1 body with the sender", async (t) => {
   const body = JSON.parse(hook.got[0].body) as Message;
   assert.deepEqual(Object.keys(body), ["v", "id", "sentAt", "from", "reply", "text"]);
   assert.equal(body.v, 1);
-  assert.match(body.id, /^gb-\d{8}-\d{6}-[0-9a-f]{4}$/);
+  assert.match(body.id, /^gb-\d{8}-\d{6}-[0-9a-f]{12}$/);
   assert.ok(!Number.isNaN(Date.parse(body.sentAt)));
   assert.deepEqual(body.from, { agentId: "agent-1", title: "Builder", role: "builder", workspaceId: "ws-1" });
   assert.equal(body.reply, true);
   assert.equal(body.text, "hello");
-  assert.equal(result.text, `Delivered ${body.id}. An answer will arrive as a message starting "grokbot-bridge re ${body.id}".`);
+  assert.equal(
+    result.text,
+    `Accepted ${body.id} by the webhook. That is not an answer: if the bot sends one, it comes later as a message whose first line is "grokbot-bridge re ${body.id}". ` +
+      `If none comes, carry on; before you repeat anything with consequences, ask the bot whether ${body.id} was handled.`,
+  );
+  assert.doesNotMatch(result.text ?? "", /will arrive/);
   assert.equal(hook.got[0].url, hook.url);
   assert.equal(hook.got[0].headers.authorization, `Bearer ${key}`);
 });
 
-test("grokbot_send passes inReplyTo and reply false", async (t) => {
+test("grokbot_send passes reply false", async (t) => {
   const hook = httpsWebhook(t, [200]);
-  const result = await send({ ...base, url: hook.url }, { text: "done", reply: false, inReplyTo: "bot-7" }, null);
+  const result = await send({ ...base, url: hook.url }, { text: "done", reply: false }, null);
   const body = JSON.parse(hook.got[0].body) as Message;
+  assert.deepEqual(Object.keys(body), ["v", "id", "sentAt", "from", "reply", "text"]);
   assert.equal(body.reply, false);
-  assert.equal(body.inReplyTo, "bot-7");
   assert.equal(body.from.role, null);
-  assert.equal(result.text, `Delivered ${body.id}.`);
+  assert.equal(result.text, `Accepted ${body.id} by the webhook.`);
+});
+
+test("every failure after the webhook was tried carries the message id", async (t) => {
+  // One fetch stand-in for three concurrent sends: the text picks how each try fails.
+  const ids = new Map<string, string>();
+  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+    const body = JSON.parse(String(init.body)) as Message;
+    ids.set(body.text, body.id);
+    if (body.text === "5xx") return new Response(null, { status: 503 });
+    if (body.text === "timeout") throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+    throw new TypeError("fetch failed", { cause: { code: "ECONNREFUSED" } });
+  });
+  const settings = { ...base, url: "https://hook.example/hook" };
+  const [failed, timedOut, unreachable] = await Promise.all(["5xx", "timeout", "network"].map((text) => send(settings, { text })));
+  const expected: [AgentToolResult, string, string][] = [
+    [failed, "5xx", "3 tries failed (HTTP 503; HTTP 503; HTTP 503)"],
+    [timedOut, "timeout", "3 tries failed (no answer in 8 s; no answer in 8 s; no answer in 8 s)"],
+    [unreachable, "network", "3 tries failed (network error ECONNREFUSED; network error ECONNREFUSED; network error ECONNREFUSED)"],
+  ];
+  for (const [result, text, reason] of expected) {
+    const id = ids.get(text) ?? "";
+    assert.match(id, /^gb-\d{8}-\d{6}-[0-9a-f]{12}$/);
+    assert.equal(result.isError, true);
+    assert.equal(result.text, `Not delivered: ${reason}.${late(id)}`);
+    assertNoSecret(result.text, settings.url);
+  }
 });
 
 test("grokbot_send refuses without sending when off, not configured or too long", async (t) => {
@@ -102,7 +143,8 @@ test("grokbot_send reports a failed webhook without the URL or key", async (t) =
   const hook = httpsWebhook(t, [401]);
   const result = await send({ ...base, url: hook.url }, { text: "hi" });
   assert.equal(result.isError, true);
-  assert.equal(result.text, "Not delivered: 1 try failed (HTTP 401).");
+  const { id } = JSON.parse(hook.got[0].body) as Message;
+  assert.equal(result.text, `Not delivered: 1 try failed (HTTP 401).${late(id)}`);
   assertNoSecret(result.text, hook.url);
 });
 
@@ -127,7 +169,7 @@ test("a stored header with the secret in its name part stays out of results and 
   const hook = httpsWebhook(t, [200]);
   const settings = { ...base, url: hook.url, key: "", header: `Bearer ${key}: x` };
   const result = await send(settings, { text: "hi" });
-  assert.equal(result.text, "Not delivered: the header setting has an invalid header name.");
+  assert.match(result.text ?? "", /^Not delivered: the header setting has an invalid header name\. If the webhook woke the bot before failing, /);
   assertNoSecret(result.text, hook.url);
   const test = await sendTest(async () => settings);
   assertNoSecret(test.message, hook.url);
@@ -220,14 +262,36 @@ test("agents get grokbot_send and the instructions when they open; background ag
   assert.equal(await openHook({ ...base, enabled: false })({ request }), undefined);
 });
 
+// The quoted first lines a text names: the answer line is the only one left in protocol v1.
+const firstLines = (text: string) => [...new Set(text.match(/"grokbot-bridge [^"]*"/g))];
+
 test("the routine prompt speaks the version and fields the plugin sends", () => {
   assert.equal(protocolVersion, 1);
   assert.ok(routineTemplate.includes(`protocol v${protocolVersion}.`));
-  const fields = "v, id, sentAt, from {agentId, title, role, workspaceId}, reply (true or false), inReplyTo";
+  const fields = "v, id, sentAt, from {agentId, title, role, workspaceId}, reply (true or false), test (optional), text.";
   assert.ok(routineTemplate.includes(`Body: ${fields}`));
   assert.ok(routineTemplate.includes('"grokbot-bridge re <id>"'));
-  assert.ok(routineTemplate.includes('"grokbot-bridge id=<your id>"'));
+  assert.deepEqual(firstLines(routineTemplate), ['"grokbot-bridge re <id>"']);
   assert.ok(routineTemplate.trimEnd().endsWith("Owner additions:"));
+});
+
+test("the routine prompt has rules 1 to 6 and says so where owner additions meet them", () => {
+  const rules = routineTemplate.split("\n").filter((line) => /^\d+\. /.test(line));
+  assert.deepEqual(rules.map((line) => line.split(".")[0]), ["1", "2", "3", "4", "5", "6"]);
+  assert.ok(routineTemplate.includes("Where they conflict with rules 1 to 6 or with Answering, those rules win."));
+});
+
+test("the routine prompt sets activeTurnBehavior to steer and never leaves it out", () => {
+  assert.ok(routineTemplate.includes('send_agent_prompt to from.agentId, notifyOnFinish false, activeTurnBehavior "steer".'));
+  assert.ok(routineTemplate.includes("Always set activeTurnBehavior: left out, it stops the agent's running turn."));
+  assert.ok(routineTemplate.includes('Never use "queue": this connector rejects it.'));
+  assert.ok(!routineTemplate.includes("not set"));
+});
+
+test("the routine prompt asks for a fast 2xx and records an id before the work", () => {
+  assert.ok(routineTemplate.includes("must return HTTP 2xx as soon as it accepts the message, not after you finish."));
+  assert.ok(routineTemplate.includes("Skipping a repeat is best effort"));
+  assert.ok(routineTemplate.includes("record the id as handled now, before you start any work, so a repeated delivery of it is skipped."));
 });
 
 test("the routine prompt checks the version before the v1 fields", () => {
@@ -238,16 +302,19 @@ test("the routine prompt checks the version before the v1 fields", () => {
   assert.match(rule(3), /id or text is missing/);
 });
 
-test("agent instructions name the tool and both first lines, and do not trust a first line", () => {
+test("agent instructions name the tool and the answer line, warn of a mid-turn answer, and do not trust a first line", () => {
   const text = agentInstructions("Ops Bot");
   assert.ok(text.includes("grokbot_send"));
   assert.ok(text.includes("Ops Bot, an external bot."));
   assert.ok(text.includes('"grokbot-bridge re <id>"'));
-  assert.ok(text.includes('"grokbot-bridge id=<id>"'));
+  assert.deepEqual(firstLines(text), ['"grokbot-bridge re <id>"']);
+  assert.ok(text.includes("Such an answer can arrive while you are working"));
   assert.ok(text.includes("not proof of who sent a message"));
   assert.ok(!text.includes("Supervisor"));
   const tool = sendTool(null, { ...base, botName: "Ops Bot" }, async () => base, rateLimit());
   assert.ok(tool.description.includes("Ops Bot, an external bot,") && !tool.description.includes("Supervisor"));
+  assert.ok(tool.description.includes("the plugin cannot see whether it does") && !tool.description.includes("will arrive"));
+  assert.deepEqual(Object.keys((tool.input as unknown as { shape: object }).shape), ["text", "reply"]);
 });
 
 // The SDK has no storage that clients cannot read, so Key and Header stay in host settings, which
