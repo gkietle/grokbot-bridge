@@ -71,11 +71,16 @@ const noAnswerYet = (id: string) =>
   `That is not an answer: if the bot sends one, it comes later as a message whose first line is "${prefix} re ${id}". ` +
   `If none comes, carry on; before you repeat anything with consequences, ask the bot whether ${id} was handled.`;
 
-// A failure after a POST: the webhook may still have woken the bot, so the id stays useful.
-const mayHaveWoken = (id: string, reply: boolean) =>
-  ` The webhook may still have woken the bot with ${id}.` +
-  (reply ? ` An answer starting "${prefix} re ${id}" can then still arrive.` : "") +
-  ` Before you repeat anything with consequences, ask the bot whether ${id} was handled.`;
+// The result of a send that failed after its POST. Only a single 3xx or 4xx is a clear refusal; after a
+// timeout, a 5xx, a network error or a cancel the webhook may still have accepted the message.
+function afterPost(id: string, reason: string, reply: boolean): string {
+  if (/^1 try failed \(HTTP [34]\d\d\)$/.test(reason)) return `Not delivered: ${reason}. The webhook refused ${id}.`;
+  return (
+    `Unconfirmed: ${reason}. The webhook may still have accepted ${id} and woken the bot.` +
+    (reply ? ` An answer starting "${prefix} re ${id}" can then still arrive.` : "") +
+    ` Before you repeat anything with consequences, ask the bot whether ${id} was handled.`
+  );
+}
 
 const tries = (n: number) => `${n} ${n === 1 ? "try" : "tries"}`;
 
@@ -86,7 +91,7 @@ export function sendTool(role: string | null, bot: BridgeSettings, read: ReadSet
     name: "grokbot_send",
     title: `Send a message to ${bot.botName}`,
     description:
-      `Send one message to ${bot.botName}, an external bot, through ${prefix}. It wakes the bot with your text and who you are. ` +
+      `Send one message to ${bot.botName}, an external bot, through ${prefix}. It posts your text and who you are to the bot's webhook, which wakes the bot once it accepts the message. ` +
       `When reply is true, the bot may answer later with a message whose first line is "${prefix} re <id>"; the plugin cannot see whether it does. ` +
       `Returns the message id, also when the send fails after the webhook was tried.`,
     input: z.object({
@@ -117,7 +122,7 @@ export function sendTool(role: string | null, bot: BridgeSettings, read: ReadSet
       } catch (error) {
         const reason = reasonOf(error);
         console.error(`${prefix}: ${id} from ${agent.id} not delivered: ${reason}`);
-        return { isError: true, text: `Not delivered: ${reason}.${posted ? mayHaveWoken(id, reply) : ""}` };
+        return { isError: true, text: posted ? afterPost(id, reason, reply) : `Not delivered: ${reason}.` };
       }
     },
   });

@@ -51,8 +51,8 @@ test("10,000 ids made in the same second are unique", () => {
 });
 
 // What grokbot_send adds to a failure once the webhook was tried, so a late answer can be matched.
-const late = (id: string, reply = true) =>
-  ` The webhook may still have woken the bot with ${id}.` +
+const unconfirmed = (reason: string, id: string, reply = true) =>
+  `Unconfirmed: ${reason}. The webhook may still have accepted ${id} and woken the bot.` +
   (reply ? ` An answer starting "grokbot-bridge re ${id}" can then still arrive.` : "") +
   ` Before you repeat anything with consequences, ask the bot whether ${id} was handled.`;
 
@@ -109,7 +109,7 @@ test("every failure after the webhook was tried carries the message id", async (
     const id = ids.get(text) ?? "";
     assert.match(id, /^gb-\d{8}-\d{6}-[0-9a-f]{12}$/);
     assert.equal(result.isError, true);
-    assert.equal(result.text, `Not delivered: ${reason}.${late(id)}`);
+    assert.equal(result.text, unconfirmed(reason, id));
     assertNoSecret(result.text, settings.url);
   }
 });
@@ -146,13 +146,23 @@ test("grokbot_send reports a failed webhook without the URL or key", async (t) =
   const result = await send({ ...base, url: hook.url }, { text: "hi" });
   assert.equal(result.isError, true);
   const { id } = JSON.parse(hook.got[0].body) as Message;
-  assert.equal(result.text, `Not delivered: 1 try failed (HTTP 401).${late(id)}`);
+  assert.equal(result.text, `Not delivered: 1 try failed (HTTP 401). The webhook refused ${id}.`);
   assertNoSecret(result.text, hook.url);
+});
+
+test("an unconfirmed send promises no answer when reply is false, and a 4xx after a 5xx stays unconfirmed", async (t) => {
   // The bot never answers a message with reply false, so no answer is promised for it.
-  const quiet = await send({ ...base, url: hook.url }, { text: "done", reply: false });
-  const second = JSON.parse(hook.got[1].body) as Message;
-  assert.equal(quiet.text, `Not delivered: 1 try failed (HTTP 401).${late(second.id, false)}`);
+  const quietHook = httpsWebhook(t, [503]);
+  const quiet = await send({ ...base, url: quietHook.url }, { text: "done", reply: false });
+  const quietId = (JSON.parse(quietHook.got[0].body) as Message).id;
+  assert.equal(quiet.text, unconfirmed("3 tries failed (HTTP 503; HTTP 503; HTTP 503)", quietId, false));
   assert.doesNotMatch(quiet.text ?? "", /answer/);
+  t.mock.restoreAll();
+  // The first try may have woken the bot, so the later refusal does not settle it.
+  const mixedHook = httpsWebhook(t, [503, 409]);
+  const mixed = await send({ ...base, url: mixedHook.url }, { text: "hi" });
+  const mixedId = (JSON.parse(mixedHook.got[0].body) as Message).id;
+  assert.equal(mixed.text, unconfirmed("2 tries failed (HTTP 503; HTTP 409)", mixedId));
 });
 
 test("grokbot_send hides the text of unexpected errors", async () => {
@@ -299,6 +309,7 @@ test("the routine prompt sets activeTurnBehavior to steer and never leaves it ou
 test("the routine prompt asks for a fast 2xx and records an id before the work", () => {
   assert.ok(routineTemplate.includes("must return HTTP 2xx as soon as it accepts the message, not after you finish."));
   assert.ok(routineTemplate.includes("Skipping a repeat is best effort"));
+  assert.ok(routineTemplate.includes("after a network error, a timeout or an HTTP 5xx, at most three attempts in all."));
   assert.ok(routineTemplate.includes("record the id as handled now, before you start any work, so a repeated delivery of it is skipped."));
 });
 
@@ -322,6 +333,7 @@ test("agent instructions name the tool and the answer line, warn of a mid-turn a
   const tool = sendTool(null, { ...base, botName: "Ops Bot" }, async () => base, rateLimit());
   assert.ok(tool.description.includes("Ops Bot, an external bot,") && !tool.description.includes("Supervisor"));
   assert.ok(tool.description.includes("the plugin cannot see whether it does") && !tool.description.includes("will arrive"));
+  assert.ok(tool.description.includes("which wakes the bot once it accepts the message") && !tool.description.includes("It wakes the bot"));
   assert.deepEqual(Object.keys((tool.input as unknown as { shape: object }).shape), ["text", "reply"]);
 });
 

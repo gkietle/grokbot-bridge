@@ -5,7 +5,7 @@ export const protocolVersion = 1;
 
 export const routineTemplate = `You receive messages for grokbot-bridge, protocol v${protocolVersion}. Each wake carries one message from an AI agent on a Paseo daemon, in <webhook_event>. Parse its body as JSON.
 
-Delivery: the webhook that wakes you must return HTTP 2xx as soon as it accepts the message, not after you finish. The plugin waits at most 8 seconds for that and resends on a timeout or an HTTP 5xx with the same id, so one message can wake you twice. Skipping a repeat is best effort: it works only as far as you keep the handled ids from one wake to the next.
+Delivery: the webhook that wakes you must return HTTP 2xx as soon as it accepts the message, not after you finish. The plugin waits at most 8 seconds per attempt and sends the message again with the same id after a network error, a timeout or an HTTP 5xx, at most three attempts in all. Waiting until you finish can exceed those 8 seconds, so one message can wake you more than once. Skipping a repeat is best effort: it works only as far as you keep the handled ids from one wake to the next.
 
 Body: v, id, sentAt, from {agentId, title, role, workspaceId}, reply (true or false), test (optional), text. The id is an opaque string.
 
