@@ -175,6 +175,8 @@ test("agents get grokbot_send and the instructions only while the bridge can sen
     { ...saved, url: "" },
     { ...saved, url: "http://hook.example/hook" },
     { ...saved, url: "https://hook.example/other" },
+    { ...saved, authHeader: "Content-Type" },
+    { ...saved, authHeader: "Sec-Fetch-Mode" },
   ]) {
     assert.equal(await start(values).hook({ request }), undefined, JSON.stringify(values));
   }

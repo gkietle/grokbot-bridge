@@ -27,7 +27,6 @@ test("urlProblem takes an https URL with an ASCII host and nothing a reader coul
     "https://bot.example",
     "https://BOT.example.:8443/a/b?x=1&y=%20",
     "https://127.0.0.1/hook",
-    "https://[::1]:8443/hook",
     "https://bot.example/hook/ü?q=日本",
     "https://bot.example/a@b",
   ]) {
@@ -51,21 +50,42 @@ test("urlProblem takes an https URL with an ASCII host and nothing a reader coul
     "https://bot.example/%zz",
     "https://-bot.example/",
     " https://bot.example/hook",
+    "https://[::1]:8443/hook",
+    "https://[:::]/",
+    "https://999.999.999.999/",
+    "https://256.1.1.1/",
+    "https://1.2.3/",
+    "https://01.2.3.4/",
+    "https://0x7f.0.0.1/",
+    "https://2130706433/",
+    "https://a.1/",
+    "https://example.0x/",
+    "https://xn--zz/",
+    "https://XN--a.example/",
   ]) {
     assert.ok(urlProblem(url), url);
   }
 });
 
-test("every URL urlProblem takes goes to the host it shows", () => {
-  for (const url of ["https://bot.example/a@evil.example", "https://bot.example?@evil.example", "https://bot.example:8443/x"]) {
+test("every URL urlProblem takes parses, and goes to the host it shows", () => {
+  for (const url of ["https://bot.example/a@evil.example", "https://bot.example?@evil.example", "https://bot.example:8443/x", "https://BOT.example./x"]) {
     assert.equal(urlProblem(url), null, url);
-    assert.ok(new URL(url).hostname === "bot.example", url);
+    assert.equal(new URL(url).hostname.replace(/\.$/, ""), "bot.example", url);
+  }
+  const labels = ["a", "1", "01", "255", "256", "0x", "0x7f", "1e3", "xn--a", "a-b", "b"];
+  for (const a of labels) {
+    for (const b of labels) {
+      for (const host of [`${a}.${b}`, `${a}.${b}.${a}.${b}`, a]) {
+        const url = `https://${host}/p`;
+        if (urlProblem(url) === null) assert.equal(new URL(url).hostname, host.toLowerCase(), url);
+      }
+    }
   }
 });
 
 test("headerNameProblem takes a header name the plugin can send", () => {
   for (const name of ["Authorization", "authorization", "X-Automation-Key", "X-Api-Key"]) assert.equal(headerNameProblem(name), null, name);
-  for (const name of ["", "X Key", "X-Key:", "Bearer abc: x", "Content-Type", "content-length", "Host", "Transfer-Encoding", "Ä"]) {
+  for (const name of ["", "X Key", "X-Key:", "Bearer abc: x", "Content-Type", "content-length", "Host", "Transfer-Encoding", "Sec-Fetch-Mode", "Proxy-Authorization", "Origin", "Cookie", "Ä"]) {
     assert.ok(headerNameProblem(name), name);
   }
 });

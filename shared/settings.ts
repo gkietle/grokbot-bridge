@@ -56,26 +56,63 @@ export const keyStatusRpc = defineRpc({
 // The checks below run on the settings screen before Save and on the daemon before a send, so both
 // accept exactly the same values. Hand-written: the app's runtime may lack a full URL class.
 
-// https://, an ASCII host name, IPv4 or bracketed IPv6 address, an optional port, then an optional
-// path and query. No user info, backslash, whitespace or fragment, so no reader can see another
-// host than fetch does. Non-ASCII characters are allowed after the host; fetch percent-encodes them.
+// https://, an ASCII host name or IPv4 address, an optional port, then an optional path and query.
+// No user info, backslash, whitespace or fragment, so no reader can see another host than fetch
+// does. Non-ASCII characters are allowed after the host; fetch percent-encodes them.
 const webhookUrl =
-  /^https:\/\/(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*\.?|\[[0-9A-Fa-f:.]+\])(?::(\d{1,5}))?(?:[/?](?:[A-Za-z0-9\-._~!$&'()*+,;=:@/?]|%[0-9A-Fa-f]{2}|[^\x00-\x7f\s])*)?$/u;
+  /^https:\/\/([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*)\.?(?::(\d{1,5}))?(?:[/?](?:[A-Za-z0-9\-._~!$&'()*+,;=:@/?]|%[0-9A-Fa-f]{2}|[^\x00-\x7f\s])*)?$/u;
+const octet = "(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)";
+const ipv4 = new RegExp(`^${octet}(?:\\.${octet}){3}$`);
+
+// fetch reads a host whose last label is a number as an IPv4 address, in forms such as 0x7f.1 or
+// 2130706433: only the plain dotted form is taken. Punycode (xn--) labels are refused, since
+// checking them needs the full IDNA rules; IPv6 addresses are refused too.
+function hostProblem(host: string): boolean {
+  const labels = host.split(".");
+  if (/^(?:\d+|0x[0-9a-f]*)$/i.test(labels[labels.length - 1])) return !ipv4.test(host);
+  return labels.some((label) => /^xn--/i.test(label));
+}
 
 export function urlProblem(url: string): string | null {
   const match = webhookUrl.exec(url);
-  if (!match || (match[1] !== undefined && (Number(match[1]) < 1 || Number(match[1]) > 65_535))) {
-    return "Use the https URL of the bot's webhook: an ASCII host, no user name, spaces or #.";
+  if (!match || hostProblem(match[1]) || (match[2] !== undefined && (Number(match[2]) < 1 || Number(match[2]) > 65_535))) {
+    return "Use the https URL of the bot's webhook: a plain ASCII host name or IPv4 address, no user name, spaces or #.";
   }
   return null;
 }
 
 const token = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
-// Headers fetch sets or refuses itself, and the body's type, which the plugin sets.
-const reserved = new Set(["content-type", "content-length", "host", "connection", "keep-alive", "transfer-encoding", "upgrade", "expect", "te", "trailer"]);
+// The Fetch standard's forbidden request headers, which fetch sets, drops or refuses (Node, for one,
+// replaces Sec-Fetch-Mode, so the key would silently go missing), and the body's type, which the
+// plugin sets.
+const reserved = new Set([
+  "content-type",
+  "accept-charset",
+  "accept-encoding",
+  "access-control-request-headers",
+  "access-control-request-method",
+  "connection",
+  "content-length",
+  "cookie",
+  "cookie2",
+  "date",
+  "dnt",
+  "expect",
+  "host",
+  "keep-alive",
+  "origin",
+  "referer",
+  "set-cookie",
+  "te",
+  "trailer",
+  "transfer-encoding",
+  "upgrade",
+  "via",
+]);
 
 export function headerNameProblem(name: string): string | null {
   if (!token.test(name)) return "Use a header name such as Authorization or X-Automation-Key.";
-  if (reserved.has(name.toLowerCase())) return "The plugin or fetch sets this header itself; use another name.";
+  const lower = name.toLowerCase();
+  if (reserved.has(lower) || lower.startsWith("sec-") || lower.startsWith("proxy-")) return "The plugin or fetch sets this header itself; use another name.";
   return null;
 }

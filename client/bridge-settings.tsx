@@ -114,7 +114,8 @@ function BridgeForm({ saved, revision, saving, saveError, save, onDiscard }: For
           onChangeText={(url) => edit({ url })}
         />
         <SettingsInput
-          disabled={saving}
+          // A test result names the header it used: no edits while it runs.
+          disabled={saving || testing}
           label="Auth header"
           hint="The header that carries the key. Authorization sends Authorization: Bearer <key>; any other name, such as X-Automation-Key, sends the key as its whole value."
           initialValue={saved.authHeader}

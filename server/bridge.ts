@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { defineAgentTool } from "@getpaseo/plugin/server";
 import { z } from "zod";
 import { protocolVersion } from "../shared/routine.ts";
-import { type BridgeSettings, urlProblem } from "../shared/settings.ts";
+import { type BridgeSettings, headerNameProblem, urlProblem } from "../shared/settings.ts";
 import { SendError, type SettingsWithKey, headersFor, postWebhook, reasonOf, type Webhook } from "./send.ts";
 
 export const prefix = "grokbot-bridge";
@@ -35,6 +35,7 @@ export function webhookOf(settings: SettingsWithKey): Webhook {
   }
   // The screen checks this too, but stored settings can come from elsewhere; the key never goes in plain text.
   if (urlProblem(settings.url)) throw new SendError(`the webhook URL is not an https URL; fix it in ${settingsPath}`);
+  if (headerNameProblem(settings.authHeader)) throw new SendError(`the Auth header setting is not a header name the plugin can send; fix it in ${settingsPath}`);
   return { url: settings.url, key: settings.key, authHeader: settings.authHeader };
 }
 

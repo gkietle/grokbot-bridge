@@ -22,7 +22,7 @@ sequenceDiagram
 
 ## Request
 
-`POST <Webhook URL>` with these headers, besides the ones fetch adds itself (`Host`, `Content-Length` and so on). The plugin sends only while the URL is `https://` with an ASCII host, no user info, whitespace, backslash or `#`, and a key is saved for that exact URL.
+`POST <Webhook URL>` with these headers, besides the ones fetch adds itself (`Host`, `Content-Length` and so on). The plugin sends only while the URL is `https://` with a plain ASCII host name (no `xn--` label) or dotted IPv4 address, no user info, whitespace, backslash or `#`, and a key is saved for that exact URL.
 
 | Header                    | Value              | When                                              |
 | ------------------------- | ------------------ | ------------------------------------------------- |
@@ -30,7 +30,7 @@ sequenceDiagram
 | `Authorization`           | `Bearer <key>`     | *Auth header* is `Authorization` (the default)    |
 | `<Auth header>`           | `<key>`            | *Auth header* is any other name, e.g. `X-Automation-Key` |
 
-The key is never sent in more than one header. *Auth header* may not be `Content-Type`, `Content-Length`, `Host`, `Connection`, `Keep-Alive`, `Transfer-Encoding`, `Upgrade`, `Expect`, `TE` or `Trailer`.
+The key is never sent in more than one header. *Auth header* may not be `Content-Type`, a name starting with `Sec-` or `Proxy-`, or one of the Fetch standard's forbidden request headers (`Accept-Charset`, `Accept-Encoding`, `Access-Control-Request-Headers`, `Access-Control-Request-Method`, `Connection`, `Content-Length`, `Cookie`, `Cookie2`, `Date`, `DNT`, `Expect`, `Host`, `Keep-Alive`, `Origin`, `Referer`, `Set-Cookie`, `TE`, `Trailer`, `Transfer-Encoding`, `Upgrade`, `Via`): fetch sets, drops or refuses those.
 
 ## Body
 
