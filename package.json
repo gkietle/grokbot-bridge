@@ -1,18 +1,15 @@
 {
   "name": "grokbot-bridge",
-  "private": true,
+  "version": "0.1.0",
+  "description": "Lets every agent on a Paseo daemon message an external bot, such as a Grok routine, through one webhook.",
+  "keywords": ["paseo", "paseo-plugin", "grok", "webhook", "agents"],
+  "license": "MIT",
+  "author": "Le Gia Kiet",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gkietle/grokbot-bridge.git"
+  },
   "type": "module",
-  "scripts": {
-    "typecheck": "tsc --noEmit",
-    "test": "node --test grokbot-bridge.test.ts"
-  },
-  "devDependencies": {
-    "@getpaseo/plugin": "0.19.0",
-    "@types/node": "^24.0.0",
-    "typescript": "^5.9.3",
-    "zod": "^4.4.3",
-    "@types/react": "^19.0.0"
-  },
   "files": [
     "paseo-plugin.json",
     "OVERVIEW.md",
@@ -20,12 +17,18 @@
     "index.client.tsx",
     "server/",
     "shared/",
-    "client/"
+    "client/",
+    "docs/"
   ],
-  "version": "0.1.0",
-  "description": "Lets every agent on a Paseo daemon message an external bot (a Grok Bot routine) through one webhook.",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/gkietle/grokbot-bridge.git"
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --test \"test/*.test.ts\""
+  },
+  "devDependencies": {
+    "@getpaseo/plugin": "0.19.0",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.0.0",
+    "typescript": "^5.9.3",
+    "zod": "^4.4.3"
   }
 }

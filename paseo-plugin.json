@@ -1,5 +1,6 @@
 {
   "id": "grokbot-bridge",
   "name": "Grok Bot bridge",
+  "description": "Lets every agent on a Paseo daemon message an external bot, such as a Grok routine, through one webhook.",
   "requirements": { "paseo": ">=0.19.0" }
 }
