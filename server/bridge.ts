@@ -132,7 +132,7 @@ export async function sendTest(read: ReadSettings): Promise<{ ok: boolean; messa
   }
 }
 
-// Appended to every agent's system prompt while the bridge is enabled.
+// Appended to the system prompt of every agent but background helpers while the bridge is enabled.
 export function agentInstructions(botName: string): string {
   return (
     `${prefix}: the tool grokbot_send sends a message to ${botName}, the external Supervisor bot. ` +

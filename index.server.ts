@@ -18,6 +18,8 @@ export default function contribute(server: PluginServerContext) {
   server.handle(testRpc, () => sendTest(read));
 
   server.addHook("agent.open.before", async ({ request }) => {
+    // A background helper is hidden from tabs and lists, so the bot's answers would land unseen.
+    if (request.background) return;
     let current: BridgeSettings;
     try {
       current = await read();

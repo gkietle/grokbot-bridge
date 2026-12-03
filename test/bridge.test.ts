@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { AgentToolContext, AgentToolResult } from "@getpaseo/plugin/server";
+import type { AgentToolContext, AgentToolResult, PluginServerContext } from "@getpaseo/plugin/server";
+import contribute from "../index.server.ts";
 import {
   agentInstructions,
   type Limit,
@@ -186,6 +187,36 @@ test("Send test explains a refusal or a failure without the URL or key", async (
   const result = await sendTest(async () => ({ ...base, url: hook.url }));
   assert.deepEqual(result, { ok: false, message: "Not delivered: 1 try failed (HTTP 403)." });
   assertNoSecret(result.message, hook.url);
+});
+
+// Runs index.server.ts against a stand-in for Paseo's server context and returns its
+// agent.open.before handler.
+function openHook(settings: BridgeSettings) {
+  let hook: ((input: { request: unknown }) => Promise<unknown>) | undefined;
+  const server = {
+    registerSettings: () => ({ read: async () => ({ status: "ready", revision: "r1", values: settings }) }),
+    handle: () => {},
+    addHook: (name: string, handler: typeof hook) => {
+      if (name === "agent.open.before") hook = handler;
+      return () => {};
+    },
+  };
+  contribute(server as unknown as PluginServerContext);
+  assert.ok(hook);
+  return hook;
+}
+
+test("agents get grokbot_send and the instructions when they open; background agents do not", async () => {
+  const hook = openHook({ ...base, url: "https://hook.example/hook" });
+  const request = { agentId: "a1", background: false, labels: { role: "builder" }, tools: [], appendSystemPrompt: ["earlier"] };
+  const opened = (await hook({ request })) as { tools: { name: string }[]; appendSystemPrompt: string[] };
+  assert.deepEqual(
+    opened.tools.map((tool) => tool.name),
+    ["grokbot_send"],
+  );
+  assert.deepEqual(opened.appendSystemPrompt, ["earlier", agentInstructions("Grok Bot")]);
+  assert.equal(await hook({ request: { ...request, background: true } }), undefined);
+  assert.equal(await openHook({ ...base, enabled: false })({ request }), undefined);
 });
 
 test("the routine prompt speaks the version and fields the plugin sends", () => {
