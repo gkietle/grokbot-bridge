@@ -26,11 +26,21 @@ export function newId(now = new Date()): string {
   return `gb-${stamp}-${randomBytes(2).toString("hex")}`;
 }
 
+function isHttps(url: string): boolean {
+  try {
+    return new URL(url).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 function webhookOf(settings: BridgeSettings): Webhook {
   if (!settings.enabled) throw new SendError(`${prefix} is turned off in ${settingsPath}`);
   if (!settings.url || !(settings.key || settings.header)) {
     throw new SendError(`${prefix} is not configured: set the webhook URL and a key or header in ${settingsPath}`);
   }
+  // The screen checks this too, but stored settings can come from elsewhere; the key never goes in plain text.
+  if (!isHttps(settings.url)) throw new SendError(`the webhook URL is not an https URL; fix it in ${settingsPath}`);
   return { url: settings.url, key: settings.key, header: settings.header };
 }
 
