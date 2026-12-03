@@ -1,6 +1,16 @@
 import { useRpc, useSettings } from "@getpaseo/plugin/client";
-import { Loading, copyText, SettingsAction, SettingsCard, SettingsInput, SettingsRow, SettingsSection, SettingsSwitch } from "@getpaseo/plugin/client/ui";
-import { useState } from "react";
+import {
+  Loading,
+  copyText,
+  SettingsAction,
+  SettingsCard,
+  type SettingsInputHandle,
+  SettingsInput,
+  SettingsRow,
+  SettingsSection,
+  SettingsSwitch,
+} from "@getpaseo/plugin/client/ui";
+import { useRef, useState } from "react";
 import { protocolVersion, routineTemplate } from "../shared/routine";
 import { bridgeSettings, parseHeader, testRpc } from "../shared/settings";
 import { draftValues, type Edits } from "./draft";
@@ -9,8 +19,14 @@ export function BridgeSettingsScreen() {
   const settings = useSettings(bridgeSettings);
   const runTest = useRpc(testRpc);
   const [edits, setEdits] = useState<Edits>({});
+  // The revision the draft started from: a save over another app's newer save is then refused.
+  const [base, setBase] = useState<string | null>(null);
   // Clear marks the saved Key and Header to be removed on Save.
   const [clear, setClear] = useState(false);
+  // Discard bumps it to remount the inputs with the saved values.
+  const [generation, setGeneration] = useState(0);
+  const keyInput = useRef<SettingsInputHandle>(null);
+  const headerInput = useRef<SettingsInputHandle>(null);
   const [test, setTest] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
@@ -28,7 +44,11 @@ export function BridgeSettingsScreen() {
     );
 
   const saved = settings.values;
-  const edit = (patch: Edits) => setEdits((current) => ({ ...current, ...patch }));
+  const revision = settings.revision;
+  const edit = (patch: Edits) => {
+    setEdits((current) => ({ ...current, ...patch }));
+    setBase((current) => current ?? revision);
+  };
   const next = draftValues(saved, edits, clear);
   const urlError = next.url && !/^https:\/\/\S+$/.test(next.url) ? "Use the https URL of the bot's webhook." : null;
   const parsedHeader = edits.header?.trim() ? parseHeader(edits.header.trim()) : null;
@@ -39,7 +59,7 @@ export function BridgeSettingsScreen() {
 
   return (
     <SettingsSection title="Grok Bot bridge">
-      <SettingsCard>
+      <SettingsCard key={generation}>
         <SettingsSwitch
           label="Enabled"
           hint="Off: agents opened from now on get no grokbot_send, and sends are refused. The URL and key stay saved. Back on: an agent gets the tool when it next opens."
@@ -68,6 +88,7 @@ export function BridgeSettingsScreen() {
           }
           placeholder={saved.key ? "••••••••" : "key"}
           secureTextEntry
+          ref={keyInput}
           onChangeText={(key) => edit({ key })}
         />
         <SettingsInput
@@ -82,15 +103,23 @@ export function BridgeSettingsScreen() {
           }
           placeholder={saved.header ? "••••••••" : "Authorization: Bearer …"}
           secureTextEntry
+          ref={headerInput}
           error={headerError}
           onChangeText={(header) => edit({ header })}
         />
         <SettingsAction
           label="Clear saved Key and Header"
-          hint={clear ? "Both are removed when you press Save." : "Removes the saved Key and Header on the next Save."}
+          hint={
+            clear
+              ? "Pressed: Save removes the saved Key and Header; a Key or Header typed above is saved instead."
+              : "Removes the saved Key and Header on the next Save. A Key or Header typed above is still saved."
+          }
           actionLabel="Clear"
           disabled={(!saved.key && !saved.header) || settings.saving}
-          onPress={() => setClear(true)}
+          onPress={() => {
+            setClear(true);
+            setBase((current) => current ?? revision);
+          }}
         />
         <SettingsInput
           disabled={settings.saving}
@@ -118,13 +147,28 @@ export function BridgeSettingsScreen() {
           actionLabel={settings.saving ? "Saving…" : "Save"}
           disabled={!dirty || !!urlError || !!headerError || !!lengthError || settings.saving}
           onPress={() =>
-            void settings.save(next, settings.revision).then((ok) => {
-              if (ok) {
-                setEdits({});
-                setClear(false);
-              }
+            void settings.save(next, base ?? revision).then((ok) => {
+              if (!ok) return;
+              // Before the reset below, which then wins over any edit these trigger.
+              keyInput.current?.replaceText("");
+              headerInput.current?.replaceText("");
+              setEdits({});
+              setClear(false);
+              setBase(null);
             })
           }
+        />
+        <SettingsAction
+          label="Discard changes"
+          hint="Puts every field back to the saved settings, for example after Save reports that another app saved first."
+          actionLabel="Discard"
+          disabled={base === null || settings.saving}
+          onPress={() => {
+            setEdits({});
+            setClear(false);
+            setBase(null);
+            setGeneration((current) => current + 1);
+          }}
         />
         <SettingsAction
           label="Send test"
