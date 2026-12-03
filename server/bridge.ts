@@ -1,0 +1,109 @@
+import { randomBytes } from "node:crypto";
+import { defineAgentTool } from "@getpaseo/plugin/server";
+import { z } from "zod";
+import { protocolVersion } from "../shared/routine.ts";
+import type { BridgeSettings } from "../shared/settings.ts";
+import { SendError, postWebhook, reasonOf, type Webhook } from "./send.ts";
+
+export const prefix = "grokbot-bridge";
+const settingsPath = "Settings > Plugins > Grok Bot bridge";
+
+export type ReadSettings = () => Promise<BridgeSettings>;
+
+export type Message = {
+  v: typeof protocolVersion;
+  id: string;
+  sentAt: string;
+  from: { agentId: string | null; title: string | null; role: string | null; workspaceId: string | null };
+  reply: boolean;
+  inReplyTo?: string;
+  test?: true;
+  text: string;
+};
+
+export function newId(now = new Date()): string {
+  const stamp = now.toISOString().replace(/[-:]/g, "").replace(/\..*$/, "").replace("T", "-");
+  return `gb-${stamp}-${randomBytes(2).toString("hex")}`;
+}
+
+function webhookOf(settings: BridgeSettings): Webhook {
+  if (!settings.enabled) throw new SendError(`${prefix} is turned off in ${settingsPath}`);
+  if (!settings.url || !(settings.key || settings.header)) {
+    throw new SendError(`${prefix} is not configured: set the webhook URL and a key or header in ${settingsPath}`);
+  }
+  return { url: settings.url, key: settings.key, header: settings.header };
+}
+
+const tries = (n: number) => `${n} ${n === 1 ? "try" : "tries"}`;
+
+// `bot` is the settings at agent open, for the tool's wording; each send reads them again,
+// so a change in Settings applies to the next send without a reload.
+export function sendTool(role: string | null, bot: BridgeSettings, read: ReadSettings) {
+  return defineAgentTool({
+    name: "grokbot_send",
+    title: `Send a message to ${bot.botName}`,
+    description:
+      `Send one message to ${bot.botName}, the external Supervisor bot, through ${prefix}. It wakes the bot with your text and who you are. ` +
+      `When reply is true, the bot answers into this agent with a message whose first line starts with "${prefix} re <id>". ` +
+      `Returns the id of the message.`,
+    input: z.object({
+      text: z.string().min(1).describe(`The message, self-contained: the bot sees nothing else of your session. At most ${bot.textMax} characters.`),
+      reply: z.boolean().default(true).describe("Whether you want an answer back in this agent. False when your message itself is the answer or the end of the exchange."),
+      inReplyTo: z.string().max(200).optional().describe("The id of the bot message you are answering, if any."),
+    }),
+    async execute({ text, reply, inReplyTo }, { agent, signal }) {
+      const id = newId();
+      try {
+        const settings = await read();
+        if (text.length > settings.textMax) throw new SendError(`text is ${text.length} characters, the limit is ${settings.textMax}`);
+        const webhook = webhookOf(settings);
+        const message: Message = {
+          v: protocolVersion,
+          id,
+          sentAt: new Date().toISOString(),
+          from: { agentId: agent.id, title: agent.title, role, workspaceId: agent.workspaceId },
+          reply,
+          ...(inReplyTo ? { inReplyTo } : {}),
+          text,
+        };
+        const n = await postWebhook(webhook, JSON.stringify(message), signal);
+        console.log(`${prefix}: ${id} from ${agent.id} delivered (${tries(n)})`);
+        return { text: `Delivered ${id}.${reply ? ` An answer will arrive as a message starting "${prefix} re ${id}".` : ""}` };
+      } catch (error) {
+        const reason = reasonOf(error);
+        console.error(`${prefix}: ${id} from ${agent.id} not delivered: ${reason}`);
+        return { isError: true, text: `Not delivered: ${reason}.` };
+      }
+    },
+  });
+}
+
+// Backs the Send test action of the settings screen.
+export async function sendTest(read: ReadSettings): Promise<{ ok: boolean; message: string }> {
+  const id = newId();
+  try {
+    const webhook = webhookOf(await read());
+    const message: Message = {
+      v: protocolVersion,
+      id,
+      sentAt: new Date().toISOString(),
+      from: { agentId: null, title: "Settings test", role: null, workspaceId: null },
+      reply: false,
+      test: true,
+      text: "ping",
+    };
+    const n = await postWebhook(webhook, JSON.stringify(message));
+    return { ok: true, message: `Delivered test ${id} (${tries(n)}).` };
+  } catch (error) {
+    return { ok: false, message: `Not delivered: ${reasonOf(error)}.` };
+  }
+}
+
+// Appended to every agent's system prompt while the bridge is enabled.
+export function agentInstructions(botName: string): string {
+  return (
+    `${prefix}: the tool grokbot_send sends a message to ${botName}, the external Supervisor bot. ` +
+    `A message to you whose first line is "${prefix} re <id>" is the bot's answer to your message <id>: read it, and send again only if you need more. ` +
+    `A message whose first line is "${prefix} id=<id>" is a request from the bot: answer it with grokbot_send, inReplyTo <id>, and reply false unless you need something back.`
+  );
+}
