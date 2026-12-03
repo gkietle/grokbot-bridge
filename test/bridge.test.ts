@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { AgentToolContext, AgentToolResult, PluginServerContext } from "@getpaseo/plugin/server";
 import contribute from "../index.server.ts";
@@ -15,7 +16,7 @@ import {
 } from "../server/bridge.ts";
 import { SendError } from "../server/send.ts";
 import { protocolVersion, routineTemplate } from "../shared/routine.ts";
-import type { BridgeSettings } from "../shared/settings.ts";
+import { type BridgeSettings, bridgeSettings } from "../shared/settings.ts";
 import { httpsWebhook } from "./webhook.ts";
 
 const key = "key-that-must-not-leak";
@@ -247,4 +248,16 @@ test("agent instructions name the tool and both first lines, and do not trust a 
   assert.ok(!text.includes("Supervisor"));
   const tool = sendTool(null, { ...base, botName: "Ops Bot" }, async () => base, rateLimit());
   assert.ok(tool.description.includes("Ops Bot, an external bot,") && !tool.description.includes("Supervisor"));
+});
+
+// The SDK has no storage that clients cannot read, so Key and Header stay in host settings, which
+// every app allowed to manage the daemon receives; the listing and README must say so.
+test("Key and Header stay in host settings, and the docs say every managing app receives them", () => {
+  assert.equal(bridgeSettings.scope, "host");
+  assert.deepEqual(Object.keys(bridgeSettings.schema.shape), ["enabled", "url", "key", "header", "botName", "textMax"]);
+  for (const doc of ["README.md", "OVERVIEW.md"]) {
+    const text = readFileSync(new URL(`../${doc}`, import.meta.url), "utf8");
+    assert.ok(text.includes("every Paseo app connected to the daemon with the right to manage it receives them"), doc);
+    assert.ok(!text.includes("sent only to the configured URL"), doc);
+  }
 });
