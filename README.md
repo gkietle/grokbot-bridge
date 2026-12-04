@@ -102,13 +102,12 @@ The bot answers by calling `send_agent_prompt` on this daemon, so it needs an MC
 
 The daemon listens only on `127.0.0.1:6767` by default, so a bot elsewhere cannot reach it until you make it reachable:
 
-1. **Set a daemon password** if there is none: `paseo daemon set-password`. **Without a password, `/mcp/agents` accepts anyone who can reach it.** Use a long random one.
+1. **Set a daemon password** if there is none: `paseo daemon set-password`, then `paseo daemon restart`. The password takes effect only after the restart, so do both before the next step opens anything. **Without a password, `/mcp/agents` accepts anyone who can reach it.** Use a long random one.
 2. **Make the endpoint reachable** in one of two ways:
-   - **The bot runs inside a private network you control**, such as a tailnet or VPN that its machine has joined. Add the daemon's address on that network to its listen addresses: `paseo daemon config set --string daemon.listen "127.0.0.1:6767,<private address>:6767"`.
+   - **The bot runs inside a private network you control**, such as a tailnet or VPN that its machine has joined. Add the daemon's address on that network to its listen addresses: `paseo daemon config set --string daemon.listen "127.0.0.1:6767,<private address>:6767"`. The extra address applies without a restart; only a change to the first address needs `paseo daemon restart`.
    - **The bot runs in its vendor's cloud**, as a Grok routine does. It cannot join your private network, so the endpoint must be reachable from the internet, through an HTTPS tunnel or reverse proxy that forwards to `127.0.0.1:6767`. Then the daemon password is the only thing between the internet and your daemon.
-3. **Allow the host name.** If the bot reaches the daemon by a host name rather than an IP address, add that name to the `daemon.hostnames` list in the daemon's `config.json`, which lives in `~/.paseo` or `$PASEO_HOME`.
-4. **Restart the daemon** once, after the password and the listen and host name changes: `paseo daemon restart`.
-5. **Add the connector.** In the bot service, add a remote MCP server with that endpoint and header. Many services only accept `https://` MCP URLs. For a private network, put a TLS proxy in front of the endpoint on that network.
+3. **Allow the host name.** If the bot reaches the daemon by a host name rather than an IP address, add that name to the `daemon.hostnames` list in the daemon's `config.json`, which lives in `~/.paseo` or `$PASEO_HOME`. Then run `paseo daemon reload`.
+4. **Add the connector.** In the bot service, add a remote MCP server with that endpoint and header. Many services only accept `https://` MCP URLs. For a private network, put a TLS proxy in front of the endpoint on that network.
 
 See Paseo's [configuration](https://paseo.sh/docs/configuration), [security](https://paseo.sh/docs/security) and [connectivity](https://paseo.sh/docs/connectivity) docs.
 
