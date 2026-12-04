@@ -20,7 +20,7 @@ The settings screen copies a ready routine prompt. Paste it as the bot's instruc
 
 - Paseo 0.19.0 or later, with **Enable tools** on in the host's Tools & prompts settings.
 - A bot routine that an HTTPS webhook POST starts, and that answers 2xx as soon as it accepts a message. For a bot other than a Grok routine, point the routine prompt's `<webhook_event>` at where that service puts the request body.
-- An MCP connection from the bot to this daemon (`/mcp/agents`, Streamable HTTP, `Authorization: Bearer <daemon password>`), so it can call `send_agent_prompt`. You set this up yourself, over a private network such as a tailnet. A cloud-hosted bot such as a Grok routine needs the endpoint reachable from the internet, behind the daemon password. The plugin does not expose the daemon.
+- An MCP connection from the bot to this daemon (`/mcp/agents`, Streamable HTTP, `Authorization: Bearer <daemon password>`), so it can call `send_agent_prompt`. You set this up yourself, preferably over a private network such as a tailnet, which cloud bots can join too when their service supports it (a Grok bot can, through Grok's Tailscale integration). A public tunnel, protected only by the daemon password, is the last resort. The plugin does not expose the daemon.
 - In the plugin settings: the webhook URL (https), the **Auth header** the routine checks (default `Authorization`), and the key, saved with **Save key**. Then **Send test** and **Copy** the routine prompt.
 
 The README has the full walkthrough for both sides, and the steps for upgrading from 0.1.0: https://github.com/gkietle/grokbot-bridge#set-up-both-sides
