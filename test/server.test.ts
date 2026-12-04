@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { homedir, tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test, type TestContext } from "node:test";
@@ -68,10 +69,109 @@ test("the key file lives under PASEO_HOME, outside the checkout, readable by its
   assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), { url, key: secret });
 });
 
-test("secretPath falls back to ~/.paseo and expands ~/ in PASEO_HOME", () => {
-  const user = process.env.HOME ?? "";
-  assert.equal(secretPath({ HOME: user }), join(user, ".paseo", "grokbot-bridge", "secret.json"));
+test("secretPath resolves PASEO_HOME as Paseo 0.19.0 does", () => {
+  const user = homedir();
+  assert.equal(secretPath({}), join(user, ".paseo", "grokbot-bridge", "secret.json"));
   assert.equal(secretPath({ PASEO_HOME: "~/p" }), join(user, "p", "grokbot-bridge", "secret.json"));
+  assert.equal(secretPath({ PASEO_HOME: "~" }), join(user, "grokbot-bridge", "secret.json"));
+  // Set but empty is not unset: path.resolve("") is the working directory.
+  assert.equal(secretPath({ PASEO_HOME: "" }), join(process.cwd(), "grokbot-bridge", "secret.json"));
+  assert.equal(secretPath({ PASEO_HOME: "rel/home" }), join(process.cwd(), "rel", "home", "grokbot-bridge", "secret.json"));
+});
+
+const folder = () => join(home, "grokbot-bridge");
+const mode = (path: string) => statSync(path).mode & 0o777;
+
+test("a key file or folder that others can read is set back to 600 and 700 before the key is used, with a log line", async (t) => {
+  resetKey();
+  const logged = captureLogs(t);
+  mkdirSync(folder(), { mode: 0o755 });
+  chmodSync(folder(), 0o755);
+  writeFileSync(secretPath(), JSON.stringify({ url, key: secret }), { mode: 0o644 });
+  chmodSync(secretPath(), 0o644);
+  assert.deepEqual(await readKey(), { url, key: secret });
+  assert.equal(mode(folder()), 0o700);
+  assert.equal(mode(secretPath()), 0o600);
+  assert.equal(logged.filter((line) => /could be read by other users/.test(line)).length, 2);
+  assert.ok(logged.every((line) => !line.includes(secret)));
+});
+
+test("a key folder or file of another user is refused, and the screen and the agent-open hook say so", async (t) => {
+  resetKey();
+  await writeKey({ url, key: secret });
+  const logged = captureLogs(t);
+  t.mock.method(process as unknown as { getuid(): number }, "getuid", () => (process.geteuid?.() ?? 0) + 4242);
+  await assert.rejects(readKey(), /^Error: the saved key is not safe to use \(its folder belongs to another user\); delete the grokbot-bridge folder/);
+  const { rpc, hook } = start(saved);
+  const status = await rpc("grokbot-bridge.key-status", {});
+  assert.equal(status.saved, false);
+  assert.match(String((status as { error?: string }).error), /^the saved key is not safe to use \(its folder belongs to another user\)/);
+  assert.equal(await hook({ request }), undefined);
+  assert.ok(logged.some((line) => /opens without grokbot_send: the saved key is not safe to use/.test(line)));
+});
+
+test("a linked key folder is refused on read and on save, and its target keeps its mode and contents", async () => {
+  resetKey();
+  const elsewhere = mkdtempSync(join(home, "elsewhere-"));
+  chmodSync(elsewhere, 0o755);
+  writeFileSync(join(elsewhere, "secret.json"), JSON.stringify({ url, key: "other" }));
+  symlinkSync(elsewhere, folder());
+  await assert.rejects(readKey(), /not safe to use \(its folder is a link\)/);
+  const saving = await start(saved).rpc("grokbot-bridge.set-key", { revision: "r1", url, key: secret });
+  assert.equal(saving.ok, false);
+  assert.match(String(saving.message), /^Not saved: the saved key is not safe to use \(its folder is a link\)/);
+  assert.equal(mode(elsewhere), 0o755);
+  assert.deepEqual(JSON.parse(readFileSync(join(elsewhere, "secret.json"), "utf8")), { url, key: "other" });
+  rmSync(elsewhere, { recursive: true, force: true });
+});
+
+test("a linked or non-regular key file is refused on read and on save, a hard-linked one on read, and the other file keeps its mode and contents", async () => {
+  resetKey();
+  const outside = join(home, "outside.json");
+  writeFileSync(outside, JSON.stringify({ url, key: "outside" }), { mode: 0o644 });
+  chmodSync(outside, 0o644);
+  mkdirSync(folder(), { mode: 0o700 });
+  symlinkSync(outside, secretPath());
+  await assert.rejects(readKey(), /not safe to use \(its file is a link\)/);
+  const saving = await start(saved).rpc("grokbot-bridge.set-key", { revision: "r1", url, key: secret });
+  assert.match(String(saving.message), /^Not saved: the saved key is not safe to use \(its file is a link\)/);
+  assert.ok(lstatSync(secretPath()).isSymbolicLink());
+  // A second name for the file would get the mode change too.
+  rmSync(secretPath());
+  linkSync(outside, secretPath());
+  await assert.rejects(readKey(), /not safe to use \(its file has another name \(a hard link\)\)/);
+  assert.equal(mode(outside), 0o644);
+  assert.deepEqual(JSON.parse(readFileSync(outside, "utf8")), { url, key: "outside" });
+  rmSync(outside);
+  resetKey();
+  mkdirSync(secretPath(), { recursive: true });
+  await assert.rejects(readKey(), /not safe to use \(its file is not a real file\)/);
+  assert.match(String((await start(saved).rpc("grokbot-bridge.set-key", { revision: "r1", url, key: secret })).message), /its file is not a real file/);
+});
+
+test("reads that meet saves from another process never report a damaged, linked or unsafe key", async () => {
+  resetKey();
+  await writeKey({ url, key: secret });
+  // Atomic replacements as writeKey makes them, from a second process, so they really overlap the reads.
+  const writer = spawn(
+    process.execPath,
+    [
+      "-e",
+      `const fs = require("node:fs"); const [target, text] = process.argv.slice(1); const end = Date.now() + 1500;
+       for (let i = 0; Date.now() < end; i++) { const temp = target + "." + i + ".tmp"; fs.writeFileSync(temp, text, { mode: 0o600 }); fs.renameSync(temp, target); }`,
+      secretPath(),
+      `${JSON.stringify({ url, key: secret })}\n`,
+    ],
+    { stdio: "ignore" },
+  );
+  const done = new Promise((resolve) => writer.on("exit", resolve));
+  let reads = 0;
+  while (writer.exitCode === null) {
+    assert.deepEqual(await readKey(), { url, key: secret });
+    reads++;
+  }
+  await done;
+  assert.ok(reads > 100, String(reads));
 });
 
 test("Save key refuses a stale revision, another URL, a saved URL that is not https and a bad key, and stores nothing", async (t) => {
@@ -87,7 +187,9 @@ test("Save key refuses a stale revision, another URL, a saved URL that is not ht
     [saved, { revision: "r1", url, key: `${secret}ē` }, "Not saved: a key is 1 to 4096 printable ASCII characters."],
   ];
   for (const [values, input, message] of cases) {
-    assert.deepEqual(await start(values).rpc("grokbot-bridge.set-key", input), { ok: false, message });
+    // Only the stale refusal offers Reload on the screen.
+    const stale = input.revision === "r0" ? { stale: true } : {};
+    assert.deepEqual(await start(values).rpc("grokbot-bridge.set-key", input), { ok: false, message, ...stale });
   }
   assert.equal(await readKey(), null);
   assert.ok(logged.every((line) => !line.includes(secret)));
@@ -124,8 +226,14 @@ test("a damaged key file is an error that quotes nothing of it", async () => {
   await writeKey({ url, key: secret });
   writeFileSync(secretPath(), `{"url": "${url}", "key": "${secret}"`);
   await assert.rejects(readKey(), (error: Error) => !error.message.includes(secret) && /save the key again/.test(error.message));
-  const { hook } = start(saved);
+  const { hook, rpc } = start(saved);
   assert.equal(await hook({ request }), undefined);
+  // The screen names the damaged file instead of blaming the connection.
+  assert.deepEqual(await rpc("grokbot-bridge.key-status", {}), {
+    revision: "r1",
+    saved: false,
+    error: "the saved key file is damaged; save the key again in Settings > Plugins > Grok Bot bridge",
+  });
 });
 
 test("Send test refuses a stale revision without posting", async (t) => {
@@ -136,6 +244,7 @@ test("Send test refuses a stale revision without posting", async (t) => {
   assert.deepEqual(await rpc("grokbot-bridge.test", { revision: "r1", authHeader: "Authorization" }), {
     ok: false,
     message: "Not delivered: the settings changed since this screen showed them; check the URL shown and try again.",
+    stale: true,
   });
   assert.equal(webhook.got.length, 0);
 });
@@ -180,6 +289,9 @@ test("agents get grokbot_send and the instructions only while the bridge can sen
   ]) {
     assert.equal(await start(values).hook({ request }), undefined, JSON.stringify(values));
   }
+  // A stored key no HTTP header can carry gives no tool either.
+  await writeKey({ url, key: `${secret}\nX-Other: y` });
+  assert.equal(await start(saved).hook({ request }), undefined);
   resetKey();
   assert.equal(await start(saved).hook({ request }), undefined);
 });

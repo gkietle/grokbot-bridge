@@ -7,7 +7,20 @@ export class SendError extends Error {}
 // The settings with the key stored for the saved URL, "" when none is.
 export type SettingsWithKey = BridgeSettings & { key: string };
 
-export type Webhook = { url: string; key: string; authHeader: string };
+// The URL and the complete headers of one send, built and checked once, before the send counts.
+export type Webhook = { url: string; headers: Record<string, string> };
+
+// A POST that ended without a 2xx. `refused`: its only try got a 3xx or 4xx, so the webhook did not
+// take the message. `status`: the HTTP status of the last try, when it got one.
+export class DeliveryError extends SendError {
+  readonly refused: boolean;
+  readonly status?: number;
+  constructor(message: string, refused: boolean, status?: number) {
+    super(message);
+    this.refused = refused;
+    this.status = status;
+  }
+}
 
 const timeoutMs = 8_000;
 // Waits before each retry; the bot's side never retries.
@@ -26,10 +39,10 @@ function failure(error: unknown): string {
 }
 
 // One auth header: Authorization carries "Bearer <key>", any other name carries the key as is.
-export function headersFor(webhook: Webhook): Record<string, string> {
-  if (headerNameProblem(webhook.authHeader)) throw new SendError("the Auth header setting is not a header name the plugin can send");
-  const value = webhook.authHeader.toLowerCase() === "authorization" ? `Bearer ${webhook.key}` : webhook.key;
-  const headers: Record<string, string> = { "Content-Type": "application/json", [webhook.authHeader]: value };
+export function headersFor({ key, authHeader }: { key: string; authHeader: string }): Record<string, string> {
+  if (headerNameProblem(authHeader)) throw new SendError("the Auth header setting is not a header name the plugin can send");
+  const value = authHeader.toLowerCase() === "authorization" ? `Bearer ${key}` : key;
+  const headers: Record<string, string> = { "Content-Type": "application/json", [authHeader]: value };
   try {
     new Headers(headers);
   } catch {
@@ -40,26 +53,30 @@ export function headersFor(webhook: Webhook): Record<string, string> {
 }
 
 // One POST of `body`; retried on a network error, a timeout or a 5xx. Resolves with the number of
-// tries on HTTP 2xx. `signal` cancels the send, including a wait between tries.
-export async function postWebhook(webhook: Webhook, body: string, signal?: AbortSignal, waits = backoffMs): Promise<number> {
-  const headers = headersFor(webhook);
+// tries on HTTP 2xx, otherwise throws a DeliveryError. `signal` cancels the send, including a wait
+// between tries.
+export async function postWebhook({ url, headers }: Webhook, body: string, signal?: AbortSignal, waits = backoffMs): Promise<number> {
   const tries: string[] = [];
+  let status: number | undefined;
   for (let attempt = 0; attempt <= waits.length; attempt++) {
     let response: Response;
     try {
       if (attempt > 0) await sleep(waits[attempt - 1], undefined, { signal });
       const timeout = AbortSignal.timeout(timeoutMs);
       // Redirects are not followed: the key would go with them to another host.
-      response = await fetch(webhook.url, { method: "POST", headers, body, redirect: "manual", signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+      response = await fetch(url, { method: "POST", headers, body, redirect: "manual", signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
     } catch (error) {
       if (signal?.aborted) throw new SendError("cancelled");
       tries.push(failure(error));
+      status = undefined;
       continue;
     }
     await response.body?.cancel();
     if (response.ok) return attempt + 1;
-    tries.push(`HTTP ${response.status}`);
-    if (response.status < 500) break;
+    status = response.status;
+    tries.push(`HTTP ${status}`);
+    if (status < 500) break;
   }
-  throw new SendError(`${tries.length} ${tries.length === 1 ? "try" : "tries"} failed (${tries.join("; ")})`);
+  const refused = tries.length === 1 && status !== undefined && status < 500;
+  throw new DeliveryError(`${tries.length} ${tries.length === 1 ? "try" : "tries"} failed (${tries.join("; ")})`, refused, status);
 }

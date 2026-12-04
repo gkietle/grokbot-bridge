@@ -27,15 +27,17 @@ export const bridgeSettings = defineSettings({
 });
 export type BridgeSettings = z.infer<typeof bridgeSettings.schema>;
 
-const result = z.object({ ok: z.boolean(), message: z.string() });
+// `stale`: refused because the settings changed since the screen loaded them; the screen offers Reload.
+const result = z.object({ ok: z.boolean(), message: z.string(), stale: z.boolean().optional() });
 
 // Sends one test message to the saved URL with the saved key. `revision` is the settings revision
 // the screen shows, refused when another save came since; `authHeader` is the header name shown on
 // the screen, saved or not, so the owner can try names before saving one.
+// `status` is the HTTP status of the last try of a failed POST, when it got one.
 export const testRpc = defineRpc({
   name: "grokbot-bridge.test",
   input: z.object({ revision: z.string(), authHeader: z.string() }),
-  output: result,
+  output: result.extend({ status: z.number().int().optional() }),
 });
 
 // Stores the key for the saved URL. Refused unless `revision` and `url` are the ones saved, so a
@@ -46,11 +48,12 @@ export const setKeyRpc = defineRpc({
   output: result,
 });
 
-// Whether a key is stored for the URL saved at `revision`; never the key.
+// Whether a key is stored for the URL saved at `revision`; never the key. `error`: the key file
+// cannot be used, and why, in text that quotes nothing of it.
 export const keyStatusRpc = defineRpc({
   name: "grokbot-bridge.key-status",
   input: z.object({}),
-  output: z.object({ revision: z.string(), saved: z.boolean() }),
+  output: z.object({ revision: z.string(), saved: z.boolean(), error: z.string().optional() }),
 });
 
 // The checks below run on the settings screen before Save and on the daemon before a send, so both

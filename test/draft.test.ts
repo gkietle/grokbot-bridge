@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { draftValues } from "../client/draft.ts";
+import { draftValues, keyAndTestRows, type RowsInput } from "../client/draft.ts";
 import { type BridgeSettings, bridgeSettings, headerNameProblem, urlProblem } from "../shared/settings.ts";
 
 const saved: BridgeSettings = { enabled: true, url: "https://bot.example/hook/1", authHeader: "Authorization", botName: "Grok Bot", textMax: 8000 };
@@ -104,4 +104,84 @@ test("version 2 settings drop the Key and Header of version 1", async () => {
   assert.ok(!JSON.stringify(migrated).includes("old-secret"));
   assert.deepEqual(bridgeSettings.schema.parse(migrated), { enabled: false, url: "https://bot.example/hook", authHeader: "Authorization", botName: "Ops", textMax: 500 });
   assert.deepEqual(bridgeSettings.schema.parse(await bridgeSettings.migrate?.(null, 1)), bridgeSettings.schema.parse({}));
+});
+
+// A saved URL with a key and nothing in progress: the state where Save key and Send test work.
+const ready: RowsInput = { saved, next: saved, savedUrlOk: true, headerOk: true, keySaved: true, keyError: null, typedKey: "", saving: false, savingKey: false, testing: false, test: null, stale: false };
+
+test("the Key input takes a key only while the URL shown is the saved URL", () => {
+  const firstRun = { ...saved, url: "" };
+  const cases: [Partial<RowsInput>, boolean][] = [
+    [{}, false],
+    [{ saved: firstRun, next: { ...firstRun, url: "https://bot.example/new" }, savedUrlOk: false, keySaved: false }, true],
+    [{ next: { ...saved, url: "https://bot.example/other" } }, true],
+    [{ next: { ...saved, authHeader: "X-Automation-Key", botName: "Ops" } }, false],
+  ];
+  for (const [patch, disabled] of cases) {
+    const rows = keyAndTestRows({ ...ready, typedKey: "k", ...patch });
+    assert.equal(rows.keyDisabled, disabled, JSON.stringify(patch));
+    assert.equal(rows.canSaveKey, !disabled, JSON.stringify(patch));
+    if (disabled) assert.equal(rows.keyPlaceholder, "key");
+  }
+  assert.equal(keyAndTestRows(ready).keyPlaceholder, "••••••••");
+  // Save would remount the form and drop a typed key, so it waits for Save key or a cleared field.
+  assert.equal(keyAndTestRows({ ...ready, typedKey: "k" }).saveHeldByKey, true);
+  assert.equal(keyAndTestRows({ ...ready, typedKey: "  " }).saveHeldByKey, false);
+});
+
+test("Save key and Send test never overlap, and neither runs during a Save", () => {
+  assert.equal(keyAndTestRows({ ...ready, typedKey: "k" }).canSaveKey, true);
+  assert.equal(keyAndTestRows(ready).canTest, true);
+  for (const busy of ["saving", "savingKey", "testing"] as const) {
+    const rows = keyAndTestRows({ ...ready, typedKey: "k", [busy]: true });
+    assert.equal(rows.canSaveKey, false, busy);
+    assert.equal(rows.canTest, false, busy);
+  }
+});
+
+test("a test with an unsaved Auth header says the daemon still uses the saved one", () => {
+  const unsaved = { ...saved, authHeader: "X-Automation-Key" };
+  const test = { message: "Delivered test gb-1 (1 try)." };
+  assert.equal(
+    keyAndTestRows({ ...ready, next: unsaved, test }).testHint,
+    "Delivered test gb-1 (1 try). Auth header is not saved: agents still use Authorization until you press Save.",
+  );
+  assert.equal(keyAndTestRows({ ...ready, test }).testHint, "Delivered test gb-1 (1 try).");
+});
+
+test("the auth hint follows the HTTP status the daemon reports, not the message text", () => {
+  const hint = " If the routine checks another header, change Auth header and test again.";
+  assert.equal(keyAndTestRows({ ...ready, test: { message: "Not delivered: x.", status: 401 } }).testHint, `Not delivered: x.${hint}`);
+  assert.equal(keyAndTestRows({ ...ready, test: { message: "Not delivered: x.", status: 403 } }).testHint, `Not delivered: x.${hint}`);
+  assert.equal(keyAndTestRows({ ...ready, test: { message: "Not delivered: 1 try failed (HTTP 401).", status: 404 } }).testHint, "Not delivered: 1 try failed (HTTP 401).");
+  assert.equal(keyAndTestRows({ ...ready, test: { message: "Not delivered: 1 try failed (HTTP 401)." } }).testHint, "Not delivered: 1 try failed (HTTP 401).");
+});
+
+test("the Key row shows a damaged key file, and Send test names what it still needs", () => {
+  const damaged = "the saved key file is damaged; save the key again in Settings > Plugins > Grok Bot bridge.";
+  const broken = keyAndTestRows({ ...ready, keySaved: false, keyError: damaged, typedKey: "k" });
+  assert.equal(broken.keyHint, damaged);
+  assert.equal(broken.canSaveKey, true);
+  const missing: [Partial<RowsInput>, string][] = [
+    [{ saved: { ...saved, enabled: false }, next: { ...saved, enabled: false } }, "Turn Enabled on and press Save."],
+    [{ saved: { ...saved, url: "" }, next: { ...saved, url: "" }, savedUrlOk: false }, "Save an https webhook URL, then save a key for it."],
+    [{ next: { ...saved, url: "https://bot.example/other" } }, "Save the new URL, then save a key for it."],
+    [{ keySaved: undefined }, "Wait for the check for a saved key."],
+    [{ keySaved: false }, "Save a key for the saved URL."],
+    [{ keySaved: false, keyError: damaged }, "Save a key for the saved URL."],
+    [{ headerOk: false }, "Enter a valid Auth header."],
+  ];
+  for (const [patch, hint] of missing) {
+    const rows = keyAndTestRows({ ...ready, ...patch });
+    assert.equal(rows.canTest, false, hint);
+    assert.equal(rows.testHint, hint);
+  }
+});
+
+test("a form older than the daemon's settings sends Key, Save key and Send test to Reload", () => {
+  const rows = keyAndTestRows({ ...ready, typedKey: "k", stale: true, test: { message: "Not delivered: the settings changed since this screen showed them; check the URL shown and try again." } });
+  assert.equal(rows.keyHint, "The settings changed on the daemon; press Reload.");
+  assert.equal(rows.testHint, "The settings changed on the daemon; press Reload.");
+  assert.equal(rows.canSaveKey, false);
+  assert.equal(rows.canTest, false);
 });

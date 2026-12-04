@@ -6,6 +6,11 @@ import { type BridgeSettings, bridgeSettings, keyStatusRpc, setKeyRpc, testRpc, 
 
 const settingsPath = "Settings > Plugins > Grok Bot bridge";
 const stale = "the settings changed since this screen showed them; check the URL shown and try again";
+class StaleError extends SendError {
+  constructor() {
+    super(stale);
+  }
+}
 
 // The stored key counts only for the exact URL it was saved for.
 async function withKey(values: BridgeSettings): Promise<SettingsWithKey> {
@@ -29,11 +34,11 @@ export default function contribute(server: PluginServerContext) {
   server.handle(testRpc, async ({ revision, authHeader }) => {
     try {
       const state = await ready();
-      if (state.revision !== revision) throw new SendError(stale);
+      if (state.revision !== revision) throw new StaleError();
       const current = { ...(await withKey(state.values)), authHeader };
       return await sendTest(async () => current);
     } catch (error) {
-      return { ok: false, message: `Not delivered: ${reasonOf(error)}.` };
+      return { ok: false, message: `Not delivered: ${reasonOf(error)}.`, ...(error instanceof StaleError && { stale: true }) };
     }
   });
 
@@ -41,7 +46,7 @@ export default function contribute(server: PluginServerContext) {
   server.handle(setKeyRpc, async ({ revision, url, key }) => {
     try {
       const state = await ready();
-      if (state.revision !== revision) throw new SendError(stale);
+      if (state.revision !== revision) throw new StaleError();
       if (url !== state.values.url) throw new SendError("the URL shown is not the saved URL; save the URL first, then the key");
       if (urlProblem(url)) throw new SendError("save an https webhook URL first");
       const value = key.trim();
@@ -51,6 +56,10 @@ export default function contribute(server: PluginServerContext) {
       try {
         await writeKey({ url, key: value });
       } catch (error) {
+        if (error instanceof SendError) {
+          console.error(`${prefix}: the key file was not written: ${error.message}`);
+          throw error;
+        }
         const code = (error as NodeJS.ErrnoException)?.code;
         console.error(`${prefix}: the key file could not be written${typeof code === "string" ? ` (${code})` : ""}`);
         throw new SendError("the key file could not be written; see the daemon log");
@@ -58,13 +67,17 @@ export default function contribute(server: PluginServerContext) {
       console.log(`${prefix}: a key was saved for the webhook URL`);
       return { ok: true, message: "Key saved for the saved URL." };
     } catch (error) {
-      return { ok: false, message: `Not saved: ${reasonOf(error)}.` };
+      return { ok: false, message: `Not saved: ${reasonOf(error)}.`, ...(error instanceof StaleError && { stale: true }) };
     }
   });
 
   server.handle(keyStatusRpc, async () => {
     const state = await ready();
-    return { revision: state.revision, saved: !!(await withKey(state.values)).key };
+    try {
+      return { revision: state.revision, saved: !!(await withKey(state.values)).key };
+    } catch (error) {
+      return { revision: state.revision, saved: false, error: reasonOf(error) };
+    }
   });
 
   return server.addHook("agent.open.before", async ({ request }) => {
