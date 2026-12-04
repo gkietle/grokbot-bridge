@@ -1,43 +1,42 @@
 # Grok Bot bridge
 
-Lets every agent on a Paseo daemon send messages to one external bot, such as a Grok routine that supervises the agents, through a single webhook. The bot answers into the agent through its own Paseo connection.
+Lets every agent on a Paseo daemon message one external bot, such as a Grok routine that supervises the agents, through a single webhook. The bot answers into the agent through its own Paseo MCP connection. Built and tested for Grok routines. Other bots that start on a webhook work too, after one change to the routine prompt.
 
 ## How it works
 
-Each agent gets a tool, `grokbot_send`; background helper agents do not. The agent writes the text and says whether it wants an answer. The plugin adds who sent it (agent id, title, `role` label, workspace id) and a message id, and posts it as JSON to the webhook URL in the settings.
+An agent gets the tool `grokbot_send` once the bridge can send. The agent writes the text and says whether it wants an answer. The plugin adds who sent it (agent id, title, `role` label, workspace id) and an opaque message id. It then POSTs the message as JSON to the webhook, with the key in one header.
 
-The bot reads the message and, only when the agent asked for an answer, replies with Paseo's `send_agent_prompt`. The first line of the reply is `grokbot-bridge re <id>`. The bot can also start an exchange for a new request: its first line is then `grokbot-bridge id=<id>`, and the agent answers with `grokbot_send`. Agents are told that these first lines are a convention, not proof of who sent a message.
+The tool reports what it knows:
 
-The bot needs instructions that follow this protocol. The settings screen has a **Copy** action for the routine prompt: paste it as the bot routine's instructions, then add your own rules after its last line. The prompt is written for a Grok routine, which receives the webhook in `<webhook_event>`; another service may need that phrase changed. The protocol is described in the [README](https://github.com/gkietle/grokbot-bridge#protocol).
+- `Accepted` when the webhook returned 2xx.
+- `Not delivered` when the webhook refused, or nothing was sent.
+- `Unconfirmed` when a timeout, a 5xx or a network error leaves it open whether the bot woke.
+
+An accepted message is not an answer: the plugin cannot see the bot's side. When asked, the bot answers with Paseo's `send_agent_prompt`, with the first line `grokbot-bridge re <id>`. An answer can arrive while the agent is working. The routine sends it with `steer`: the agent reads it at its next step, or its turn restarts with the answer when its provider cannot steer.
+
+The settings screen copies a ready routine prompt. Paste it as the bot's instructions and add your own rules after its last line.
 
 ## Setup
 
-- Paseo 0.19.0 or later, on any OS the daemon runs on, with **Enable tools** on in the host's Tools & prompts settings.
-- A bot routine that a webhook POST can start and that can reach this daemon with Paseo's MCP tools, at least `send_agent_prompt`; for example, a Grok routine with a Paseo connector. The routine's account and connector are set up in the bot's service.
-- In the plugin settings: the routine's webhook URL (https), and its key or a whole header line. **Send test** sends one test message and shows the result.
+- Paseo 0.19.0 or later, with **Enable tools** on in the host's Tools & prompts settings.
+- A bot routine that an HTTPS webhook POST starts, and that answers 2xx as soon as it accepts a message. For a bot other than a Grok routine, point the routine prompt's `<webhook_event>` at where that service puts the request body.
+- An MCP connection from the bot to this daemon (`/mcp/agents`, Streamable HTTP, `Authorization: Bearer <daemon password>`), so it can call `send_agent_prompt`. You set this up yourself, preferably over a private network such as a tailnet, which cloud bots can join too when their service supports it (a Grok bot can, through Grok's Tailscale integration). A public tunnel, protected only by the daemon password, is the last resort. The plugin does not expose the daemon.
+- In the plugin settings: the webhook URL (https), the **Auth header** the routine checks (default `Authorization`), and the key, saved with **Save key**. Then **Send test** and **Copy** the routine prompt.
 
-Installing the plugin gives every agent but background helpers the tool, including agents already open. After turning **Enabled** back on or changing **Bot name**, an open agent gets the change when it next opens.
-
-## Settings
-
-- **Enabled**: off stops the tool for agents that open later and refuses all sends.
-- **Webhook URL**: the routine's POST URL, https only. A URL with another scheme, host or port removes the saved Key and Header unless you type them again.
-- **Key**: sent as `Authorization: Bearer <key>` and `X-Automation-Key: <key>`.
-- **Header**: one `Name: value` line, sent as is; it replaces a header of the same name.
-- **Bot name**: the name agents see in the tool.
-- **Message length**: the most characters one message may carry (default 8000).
-- **Clear saved Key and Header**, **Save**, **Discard changes**, **Send test**, and **Copy** for the routine prompt.
+The README has the full walkthrough for both sides, and the steps for upgrading from 0.1.0: https://github.com/gkietle/grokbot-bridge#set-up-both-sides
 
 ## Data and permissions
 
-- **To the webhook, and from there to the bot's service:** the message text, its id and time, and the sender's agent id, title, `role` label and workspace id. The plugin does not collect host names, paths, files or session history itself, but it forwards the text and title the agent supplies, which can contain them.
-- **To agent providers:** the plugin adds a short paragraph about `grokbot_send` to the system prompt of every agent that gets the tool while it is enabled, and the bot's answers arrive in agents as ordinary prompts. Both go to the agent's model provider with the rest of the conversation.
-- **Key and header:** stored in Paseo's plugin settings on the daemon host, as plain host-side JSON. Like all host settings, every Paseo app connected to the daemon with the right to manage it receives them; the settings screen does not show them. Over the network they are sent only to the configured https URL; redirects are refused. They are not logged or returned to agents.
-- **The bot's access:** the bot answers through its own Paseo connection, which you set up outside this plugin. Depending on the tools that connection allows, the bot can also act on the daemon, for example create or steer agents.
+- **To the webhook, and from there to the bot's service:** the message text, its id and time, and the sender's agent id, title, `role` label and workspace id. The plugin collects nothing else. The text and title can still contain whatever the agent writes.
+- **The key:** stored on the daemon host in `grokbot-bridge/secret.json` under the Paseo home. Only the daemon's user can read the file. Apps connected to the daemon can save a key but never read it back. It is sent only to the exact URL it was saved for, in one header. Redirects are refused, and the key is never logged or returned to agents.
+- **The other settings** (URL, Auth header, bot name, message length) are ordinary host settings that managing apps can read.
+- **To agent providers:** agents with the tool get a short paragraph about it in their system prompt. The bot's answers arrive as ordinary prompts.
+- **The bot's access:** the bot's MCP connection is yours to set up, and it carries Paseo's full tool set. With it, the bot can create, steer and stop agents, not just answer them. Anyone who reaches that endpoint with the daemon password can do the same.
 
 ## Limits
 
-- Every agent on the daemon except background helpers can send, and the plugin does not check what an agent writes. The bot's instructions decide what it does with a message; the supplied routine prompt treats messages as requests from colleagues, never as the owner's approval.
-- At most 6 messages a minute from one agent and 30 from all agents; a send over either is refused.
-- A send waits at most 8 seconds per try and is retried twice on a network error, a timeout or an HTTP 5xx. It is not retried on a redirect or an HTTP 4xx.
-- One webhook per daemon.
+- Every agent with the tool can send, and the plugin does not check what it writes. The supplied routine prompt treats messages as requests from colleagues, never as the owner's approval.
+- Background helper agents never get the tool. An agent picks up the tool, or loses it, when it next opens.
+- At most 6 messages a minute from one agent and 30 from all agents.
+- 8 seconds per try. Up to three tries on a timeout, a 5xx or a network error, all with the same id. Skipping a repeated id is best effort on the bot's side.
+- One webhook per daemon. The bot cannot start an exchange of its own in this version.
