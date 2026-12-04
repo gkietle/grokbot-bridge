@@ -190,7 +190,7 @@ function BridgeForm({ saved, revision, saving, saveError, save, reload, reloadAc
         />
         <SettingsAction
           label="Save key"
-          hint={keyNote ?? "Stores the key for the saved URL on the daemon host, in a file only the daemon's user can read."}
+          hint={keyNote ?? "Stores the key for the saved URL in a file on the daemon host that no app can read back."}
           actionLabel={savingKey ? "Saving…" : "Save key"}
           disabled={!rows.canSaveKey}
           onPress={() => {

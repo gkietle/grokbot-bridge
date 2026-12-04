@@ -62,8 +62,9 @@ async function openOwn(path: string, folder: boolean): Promise<FileHandle | null
     const info = await handle.stat();
     if (folder ? !info.isDirectory() : !info.isFile()) throw unsafe(`its ${name} is not a real ${name}`);
     if (info.uid !== process.getuid?.()) throw unsafe(`its ${name} belongs to another user`);
-    // Another name for the file would get the mode change too, and could keep a copy of the key.
-    if (!folder && info.nlink !== 1) throw unsafe("its file has another name (a hard link)");
+    // Another name for the file would get the mode change too, and could keep a copy of the key. A
+    // count of 0 is a file a concurrent save just replaced: complete, and fine to read.
+    if (!folder && info.nlink > 1) throw unsafe("its file has another name (a hard link)");
     if (info.mode & 0o077) {
       const mode = folder ? 0o700 : 0o600;
       await handle.chmod(mode);

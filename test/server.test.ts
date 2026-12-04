@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { chmodSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
 import { homedir, tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -124,7 +125,7 @@ test("a linked key folder is refused on read and on save, and its target keeps i
   rmSync(elsewhere, { recursive: true, force: true });
 });
 
-test("a linked, hard-linked or non-regular key file is refused on read and on save, and the other file keeps its mode and contents", async () => {
+test("a linked or non-regular key file is refused on read and on save, a hard-linked one on read, and the other file keeps its mode and contents", async () => {
   resetKey();
   const outside = join(home, "outside.json");
   writeFileSync(outside, JSON.stringify({ url, key: "outside" }), { mode: 0o644 });
@@ -146,6 +147,31 @@ test("a linked, hard-linked or non-regular key file is refused on read and on sa
   mkdirSync(secretPath(), { recursive: true });
   await assert.rejects(readKey(), /not safe to use \(its file is not a real file\)/);
   assert.match(String((await start(saved).rpc("grokbot-bridge.set-key", { revision: "r1", url, key: secret })).message), /its file is not a real file/);
+});
+
+test("reads that meet saves from another process never report a damaged, linked or unsafe key", async () => {
+  resetKey();
+  await writeKey({ url, key: secret });
+  // Atomic replacements as writeKey makes them, from a second process, so they really overlap the reads.
+  const writer = spawn(
+    process.execPath,
+    [
+      "-e",
+      `const fs = require("node:fs"); const [target, text] = process.argv.slice(1); const end = Date.now() + 1500;
+       for (let i = 0; Date.now() < end; i++) { const temp = target + "." + i + ".tmp"; fs.writeFileSync(temp, text, { mode: 0o600 }); fs.renameSync(temp, target); }`,
+      secretPath(),
+      `${JSON.stringify({ url, key: secret })}\n`,
+    ],
+    { stdio: "ignore" },
+  );
+  const done = new Promise((resolve) => writer.on("exit", resolve));
+  let reads = 0;
+  while (writer.exitCode === null) {
+    assert.deepEqual(await readKey(), { url, key: secret });
+    reads++;
+  }
+  await done;
+  assert.ok(reads > 100, String(reads));
 });
 
 test("Save key refuses a stale revision, another URL, a saved URL that is not https and a bad key, and stores nothing", async (t) => {

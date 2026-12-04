@@ -179,7 +179,7 @@ test("the Key row shows a damaged key file, and Send test names what it still ne
 });
 
 test("a form older than the daemon's settings sends Key, Save key and Send test to Reload", () => {
-  const rows = keyAndTestRows({ ...ready, typedKey: "k", stale: true });
+  const rows = keyAndTestRows({ ...ready, typedKey: "k", stale: true, test: { message: "Not delivered: the settings changed since this screen showed them; check the URL shown and try again." } });
   assert.equal(rows.keyHint, "The settings changed on the daemon; press Reload.");
   assert.equal(rows.testHint, "The settings changed on the daemon; press Reload.");
   assert.equal(rows.canSaveKey, false);

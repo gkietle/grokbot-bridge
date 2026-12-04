@@ -72,7 +72,9 @@ export function keyAndTestRows(input: RowsInput) {
               ? "Enter a valid Auth header."
               : null;
   let testHint: string;
-  if (input.test) {
+  if (input.stale) {
+    testHint = reloadFirst;
+  } else if (input.test) {
     const { message, status } = input.test;
     testHint =
       message +
