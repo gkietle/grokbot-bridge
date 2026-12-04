@@ -1,5 +1,5 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
-import { agentInstructions, prefix, rateLimit, type ReadSettings, sendTest, sendTool, webhookOf } from "./server/bridge.ts";
+import { agentInstructions, prefix, rateLimit, type ReadSettings, sendTest, sendTool, storedKeyProblem, webhookOf } from "./server/bridge.ts";
 import { readKey, writeKey } from "./server/secret.ts";
 import { reasonOf, SendError, type SettingsWithKey } from "./server/send.ts";
 import { type BridgeSettings, bridgeSettings, keyProblem, keyStatusRpc, setKeyRpc, testRpc, urlProblem } from "./shared/settings.ts";
@@ -73,7 +73,10 @@ export default function contribute(server: PluginServerContext) {
   server.handle(keyStatusRpc, async () => {
     const state = await ready();
     try {
-      return { revision: state.revision, saved: !!(await withKey(state.values)).key };
+      const { key } = await withKey(state.values);
+      // A key no send would use counts as not saved, as for the agent-open hook.
+      const problem = key ? storedKeyProblem(key) : null;
+      return problem ? { revision: state.revision, saved: false, error: problem } : { revision: state.revision, saved: !!key };
     } catch (error) {
       return { revision: state.revision, saved: false, error: reasonOf(error) };
     }

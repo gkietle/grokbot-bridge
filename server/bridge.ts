@@ -26,6 +26,13 @@ export function newId(now = new Date()): string {
   return `gb-${stamp}-${randomBytes(6).toString("hex")}`;
 }
 
+// Why a stored key cannot be sent, null when it can. A key restored or written by hand may break the
+// rule Save key applies; fetch would fail on every try.
+export function storedKeyProblem(key: string): string | null {
+  const problem = keyProblem(key);
+  return problem && `the saved key cannot be sent (${problem}); save the key again in ${settingsPath}`;
+}
+
 // The webhook to post to, with its headers, or a SendError saying why the bridge cannot send.
 // Agents get the tool only while this passes; a send counts toward the rate limit only after it.
 export function webhookOf(settings: SettingsWithKey): Webhook {
@@ -36,9 +43,8 @@ export function webhookOf(settings: SettingsWithKey): Webhook {
   // The screen checks this too, but stored settings can come from elsewhere; the key never goes in plain text.
   if (urlProblem(settings.url)) throw new SendError(`the webhook URL is not an https URL; fix it in ${settingsPath}`);
   if (headerNameProblem(settings.authHeader)) throw new SendError(`the Auth header setting is not a header name the plugin can send; fix it in ${settingsPath}`);
-  // A key restored or written by hand may break the rule Save key applies; fetch would fail on every try.
-  const keyError = keyProblem(settings.key);
-  if (keyError) throw new SendError(`the saved key cannot be sent (${keyError}); save the key again in ${settingsPath}`);
+  const keyError = storedKeyProblem(settings.key);
+  if (keyError) throw new SendError(keyError);
   return { url: settings.url, headers: headersFor(settings) };
 }
 

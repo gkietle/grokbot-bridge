@@ -26,6 +26,14 @@ function unsafe(why: string): SendError {
 
 const code = (error: unknown) => (error as NodeJS.ErrnoException)?.code;
 
+const octal = (mode: number) => (mode & 0o777).toString(8).padStart(3, "0");
+
+// A mode the daemon cannot set itself: the path, both modes, and a chmod that is safe to paste.
+function modeError(name: string, path: string, current: number, mode: number, why: string): SendError {
+  const quoted = `'${path.replaceAll("'", "'\\''")}'`;
+  return new SendError(`the key ${name} ${path} has mode ${octal(current)} and needs ${octal(mode)}; ${why}; run "chmod ${octal(mode)} ${quoted}" on the daemon host, then try again`);
+}
+
 // Refuses a link or the wrong kind of entry, as lstat sees it. On Linux and macOS this only words
 // the refusal; the checks that count run on the open descriptor.
 async function checkEntry(path: string, folder: boolean): Promise<boolean> {
@@ -61,9 +69,7 @@ async function openOwn(path: string, folder: boolean): Promise<FileHandle | null
     if (code(error) === "EACCES" && (await checkEntry(path, folder))) {
       const info = await lstat(path);
       if (info.uid !== process.getuid?.()) throw unsafe(`its ${name} belongs to another user`);
-      throw new SendError(
-        `the key ${name} ${path} has mode ${(info.mode & 0o777).toString(8).padStart(3, "0")}, so the daemon cannot open it; run "chmod ${mode.toString(8)} ${path}" on the daemon host, then try again`,
-      );
+      throw modeError(name, path, info.mode, mode, "the daemon cannot open it");
     }
     throw error;
   }
@@ -76,11 +82,15 @@ async function openOwn(path: string, folder: boolean): Promise<FileHandle | null
     if (!folder && info.nlink > 1) throw unsafe("its file has another name (a hard link)");
     // Owner bits a restore dropped would make every save fail; group and other bits would expose the key.
     if ((info.mode & 0o777) !== mode) {
-      await handle.chmod(mode);
+      try {
+        await handle.chmod(mode);
+      } catch (error) {
+        throw modeError(name, path, info.mode, mode, `the daemon could not change it${code(error) ? ` (${code(error)})` : ""}`);
+      }
       console.error(
         info.mode & 0o077
           ? `grokbot-bridge: the key ${name} could be read by other users; its mode is now ${mode.toString(8)}. If anyone else could read the key, issue a new one in the bot and save it again.`
-          : `grokbot-bridge: the key ${name} had mode ${(info.mode & 0o777).toString(8).padStart(3, "0")}; its mode is now ${mode.toString(8)}.`,
+          : `grokbot-bridge: the key ${name} had mode ${octal(info.mode)}; its mode is now ${mode.toString(8)}.`,
       );
     }
     return handle;
