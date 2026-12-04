@@ -107,7 +107,7 @@ test("version 2 settings drop the Key and Header of version 1", async () => {
 });
 
 // A saved URL with a key and nothing in progress: the state where Save key and Send test work.
-const ready: RowsInput = { saved, next: saved, savedUrlOk: true, headerOk: true, keySaved: true, keyError: null, typedKey: "", saving: false, savingKey: false, testing: false, test: null };
+const ready: RowsInput = { saved, next: saved, savedUrlOk: true, headerOk: true, keySaved: true, keyError: null, typedKey: "", saving: false, savingKey: false, testing: false, test: null, stale: false };
 
 test("the Key input takes a key only while the URL shown is the saved URL", () => {
   const firstRun = { ...saved, url: "" };
@@ -176,4 +176,12 @@ test("the Key row shows a damaged key file, and Send test names what it still ne
     assert.equal(rows.canTest, false, hint);
     assert.equal(rows.testHint, hint);
   }
+});
+
+test("a form older than the daemon's settings sends Key, Save key and Send test to Reload", () => {
+  const rows = keyAndTestRows({ ...ready, typedKey: "k", stale: true });
+  assert.equal(rows.keyHint, "The settings changed on the daemon; press Reload.");
+  assert.equal(rows.testHint, "The settings changed on the daemon; press Reload.");
+  assert.equal(rows.canSaveKey, false);
+  assert.equal(rows.canTest, false);
 });

@@ -30,6 +30,8 @@ export type RowsInput = {
   savingKey: boolean;
   testing: boolean;
   test: { message: string; status?: number } | null;
+  // The daemon holds newer settings than the form: only Reload helps.
+  stale: boolean;
 };
 
 // What the Key, Save key and Send test rows show and allow. Save key and Send test never overlap,
@@ -40,30 +42,35 @@ export function keyAndTestRows(input: RowsInput) {
   const urlUnchanged = next.url === saved.url;
   const keyReady = savedUrlOk && urlUnchanged;
   const busy = input.saving || input.savingKey || input.testing;
-  const keyHint = !savedUrlOk
-    ? "Save an https webhook URL first. A key is stored for that URL only."
-    : !urlUnchanged
-      ? "Save the new URL first. A key is stored for one URL; a new URL needs its key again."
-      : (keyError ??
-        (keySaved === true
-          ? "A key is saved for this URL. No app can read it back; type a new one to replace it."
-          : keySaved === false
-            ? "No key is saved for this URL."
-            : "Checking for a saved key…"));
-  // The first thing Send test still needs, null when it can run.
-  const missing = !saved.enabled
-    ? "Turn Enabled on and press Save."
+  const reloadFirst = "The settings changed on the daemon; press Reload.";
+  const keyHint = input.stale
+    ? reloadFirst
     : !savedUrlOk
-      ? "Save an https webhook URL, then save a key for it."
+      ? "Save an https webhook URL first. A key is stored for that URL only."
       : !urlUnchanged
-        ? "Save the new URL, then save a key for it."
-        : keySaved !== true
-          ? keySaved === undefined && !keyError
-            ? "Wait for the check for a saved key."
-            : "Save a key for the saved URL."
-          : !input.headerOk
-            ? "Enter a valid Auth header."
-            : null;
+        ? "Save the new URL first. A key is stored for one URL; a new URL needs its key again."
+        : (keyError ??
+          (keySaved === true
+            ? "A key is saved for this URL. No app can read it back; type a new one to replace it."
+            : keySaved === false
+              ? "No key is saved for this URL."
+              : "Checking for a saved key…"));
+  // The first thing Send test still needs, null when it can run.
+  const missing = input.stale
+    ? reloadFirst
+    : !saved.enabled
+      ? "Turn Enabled on and press Save."
+    : !savedUrlOk
+        ? "Save an https webhook URL, then save a key for it."
+        : !urlUnchanged
+          ? "Save the new URL, then save a key for it."
+          : keySaved !== true
+            ? keySaved === undefined && !keyError
+              ? "Wait for the check for a saved key."
+              : "Save a key for the saved URL."
+            : !input.headerOk
+              ? "Enter a valid Auth header."
+              : null;
   let testHint: string;
   if (input.test) {
     const { message, status } = input.test;
@@ -80,7 +87,7 @@ export function keyAndTestRows(input: RowsInput) {
     keyDisabled: input.saving || input.savingKey || !keyReady,
     keyHint,
     keyPlaceholder: keyReady && keySaved ? "••••••••" : "key",
-    canSaveKey: !!input.typedKey.trim() && keyReady && !busy,
+    canSaveKey: !!input.typedKey.trim() && keyReady && !busy && !input.stale,
     canTest: missing === null && !busy,
     testHint,
   };

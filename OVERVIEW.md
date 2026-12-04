@@ -22,7 +22,7 @@ The settings screen copies a ready routine prompt. Paste it as the bot's instruc
 
 - Paseo 0.19.0 or later, on any OS the daemon runs on, with **Enable tools** on in the host's Tools & prompts settings.
 - A bot routine that an HTTPS webhook POST starts, and that answers 2xx as soon as it accepts a message. For a bot other than a Grok routine, point the routine prompt's `<webhook_event>` at where that service puts the request body.
-- An MCP connection from the bot to this daemon (`/mcp/agents`, Streamable HTTP, `Authorization: Bearer <daemon password>`), so it can call `send_agent_prompt`. You set this up yourself, preferably over a private network such as a tailnet when your bot service can reach one; Grok's connector docs do not describe this, so the README says what is known. Otherwise a public HTTPS tunnel, protected only by the daemon password, which the README shows how to harden. The plugin does not expose the daemon.
+- An MCP connection from the bot to this daemon (`/mcp/agents`, Streamable HTTP, `Authorization: Bearer <daemon password>`), so it can call `send_agent_prompt`. You set this up yourself, preferably over a private network such as a tailnet when your bot service can reach one (Grok Bot documents a Tailscale connection; the README says what is known). Otherwise a public HTTPS tunnel, protected only by the daemon password, which the README shows how to harden. The plugin does not expose the daemon.
 - In the plugin settings: the webhook URL (https), the **Auth header** the routine checks (default `Authorization`), and the key, saved with **Save key**. Then **Send test** and **Copy** the routine prompt.
 
 The README has the full walkthrough for both sides, and the steps for upgrading from 0.1.0: https://github.com/gkietle/grokbot-bridge#set-up-both-sides
@@ -30,7 +30,7 @@ The README has the full walkthrough for both sides, and the steps for upgrading 
 ## Data and permissions
 
 - **To the webhook, and from there to the bot's service:** the message text, its id and time, and the sender's agent id, title, `role` label and workspace id. The plugin collects nothing else. The text and title can still contain whatever the agent writes.
-- **The key:** stored on the daemon host in `grokbot-bridge/secret.json` under the Paseo home. Only the daemon's user can read the file; the plugin checks its owner, type and mode before each use. Apps connected to the daemon can save a key but never read it back. It is sent only to the exact URL it was saved for, in one header. Redirects are refused, and the key is never logged or returned to agents.
+- **The key:** stored on the daemon host in `grokbot-bridge/secret.json` under the Paseo home. Only the daemon's user can read the file; before each use the plugin refuses links and, on Linux and macOS, checks its owner and mode. Apps connected to the daemon can save a key but never read it back. It is sent only to the exact URL it was saved for, in one header. Redirects are refused, and the key is never logged or returned to agents.
 - **The other settings** (URL, Auth header, bot name, message length) are ordinary host settings that managing apps can read.
 - **To agent providers:** agents with the tool get a short paragraph about it in their system prompt. The bot's answers arrive as ordinary prompts.
 - **The bot's access:** the bot's MCP connection is yours to set up, and it carries Paseo's full tool set. With it, the bot can create, steer and stop agents, not just answer them. Anyone who reaches that endpoint with the daemon password can do the same.

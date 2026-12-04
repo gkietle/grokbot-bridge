@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -124,7 +124,7 @@ test("a linked key folder is refused on read and on save, and its target keeps i
   rmSync(elsewhere, { recursive: true, force: true });
 });
 
-test("a linked or non-regular key file is refused on read; Save key replaces the link, not its target", async () => {
+test("a linked, hard-linked or non-regular key file is refused on read and on save, and the other file keeps its mode and contents", async () => {
   resetKey();
   const outside = join(home, "outside.json");
   writeFileSync(outside, JSON.stringify({ url, key: "outside" }), { mode: 0o644 });
@@ -132,15 +132,20 @@ test("a linked or non-regular key file is refused on read; Save key replaces the
   mkdirSync(folder(), { mode: 0o700 });
   symlinkSync(outside, secretPath());
   await assert.rejects(readKey(), /not safe to use \(its file is a link\)/);
-  assert.equal((await start(saved).rpc("grokbot-bridge.set-key", { revision: "r1", url, key: secret })).ok, true);
-  assert.ok(lstatSync(secretPath()).isFile());
-  assert.deepEqual(await readKey(), { url, key: secret });
+  const saving = await start(saved).rpc("grokbot-bridge.set-key", { revision: "r1", url, key: secret });
+  assert.match(String(saving.message), /^Not saved: the saved key is not safe to use \(its file is a link\)/);
+  assert.ok(lstatSync(secretPath()).isSymbolicLink());
+  // A second name for the file would get the mode change too.
+  rmSync(secretPath());
+  linkSync(outside, secretPath());
+  await assert.rejects(readKey(), /not safe to use \(its file has another name \(a hard link\)\)/);
   assert.equal(mode(outside), 0o644);
   assert.deepEqual(JSON.parse(readFileSync(outside, "utf8")), { url, key: "outside" });
   rmSync(outside);
   resetKey();
   mkdirSync(secretPath(), { recursive: true });
   await assert.rejects(readKey(), /not safe to use \(its file is not a real file\)/);
+  assert.match(String((await start(saved).rpc("grokbot-bridge.set-key", { revision: "r1", url, key: secret })).message), /its file is not a real file/);
 });
 
 test("Save key refuses a stale revision, another URL, a saved URL that is not https and a bad key, and stores nothing", async (t) => {

@@ -19,6 +19,10 @@ export function BridgeSettingsScreen() {
   const settings = useSettings(bridgeSettings);
   // Discard and Reload bump it to remount the form with the saved values.
   const [generation, setGeneration] = useState(0);
+  // Held here, not in the form: a Save key or Send test still running keeps the other one off
+  // after a remount too.
+  const [savingKey, setSavingKey] = useState(false);
+  const [testing, setTesting] = useState(false);
   // Reads the settings again: a missed change, a save conflict or a stale revision never leaves the
   // screen stuck. It also clears a save error.
   const reload = () => {
@@ -60,6 +64,10 @@ export function BridgeSettingsScreen() {
       save={(values, revision) => settings.save(values, revision)}
       reload={reload}
       reloadAction={reloadAction}
+      savingKey={savingKey}
+      setSavingKey={setSavingKey}
+      testing={testing}
+      setTesting={setTesting}
     />
   );
 }
@@ -72,9 +80,13 @@ type FormProps = {
   save(values: BridgeSettings, revision: string): Promise<boolean>;
   reload(): void;
   reloadAction: ReactNode;
+  savingKey: boolean;
+  setSavingKey(value: boolean): void;
+  testing: boolean;
+  setTesting(value: boolean): void;
 };
 
-function BridgeForm({ saved, revision, saving, saveError, save, reload, reloadAction }: FormProps) {
+function BridgeForm({ saved, revision, saving, saveError, save, reload, reloadAction, savingKey, setSavingKey, testing, setTesting }: FormProps) {
   const runTest = useRpc(testRpc);
   const storeKey = useRpc(setKeyRpc);
   const keyStatus = useRpc(keyStatusRpc);
@@ -87,9 +99,7 @@ function BridgeForm({ saved, revision, saving, saveError, save, reload, reloadAc
   const [keyError, setKeyError] = useState<string | null>(null);
   // The result of the last Save key.
   const [keyNote, setKeyNote] = useState<string | null>(null);
-  const [savingKey, setSavingKey] = useState(false);
   const [test, setTest] = useState<{ message: string; status?: number } | null>(null);
-  const [testing, setTesting] = useState(false);
   // The daemon holds newer settings than this form shows: only Reload helps.
   const [stale, setStale] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
@@ -99,7 +109,6 @@ function BridgeForm({ saved, revision, saving, saveError, save, reload, reloadAc
       (status) => {
         if (status.revision !== revision) {
           setStale(true);
-          setKeyError("The settings changed on the daemon; press Reload.");
           return;
         }
         setKeySaved(status.saved);
@@ -137,6 +146,7 @@ function BridgeForm({ saved, revision, saving, saveError, save, reload, reloadAc
     savingKey,
     testing,
     test,
+    stale,
   });
 
   return (
@@ -235,7 +245,7 @@ function BridgeForm({ saved, revision, saving, saveError, save, reload, reloadAc
           label="Discard changes"
           hint="Puts every field back to the saved settings."
           actionLabel="Discard"
-          disabled={!dirty || saving}
+          disabled={!dirty || saving || savingKey || testing}
           onPress={reload}
         />
         {(saveError || stale) && reloadAction}
