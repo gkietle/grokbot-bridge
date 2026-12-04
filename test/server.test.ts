@@ -47,6 +47,8 @@ function start(values: BridgeSettings, revision = "r1") {
 const request = { agentId: "a1", purpose: "interactive", background: false, labels: { role: "builder" }, tools: [], appendSystemPrompt: ["earlier"] };
 
 function resetKey() {
+  // A test may leave the folder without owner access.
+  if (lstatSync(join(home, "grokbot-bridge"), { throwIfNoEntry: false })?.isDirectory()) chmodSync(join(home, "grokbot-bridge"), 0o700);
   rmSync(join(home, "grokbot-bridge"), { recursive: true, force: true });
 }
 
@@ -93,6 +95,54 @@ test("a key file or folder that others can read is set back to 600 and 700 befor
   assert.equal(mode(folder()), 0o700);
   assert.equal(mode(secretPath()), 0o600);
   assert.equal(logged.filter((line) => /could be read by other users/.test(line)).length, 2);
+  assert.ok(logged.every((line) => !line.includes(secret)));
+});
+
+// Root opens anything, so these modes block nothing there.
+const asRoot = process.getuid?.() === 0;
+
+test("a key folder or file that lost owner bits is set back to 700 and 600, and Save key works again", { skip: asRoot }, async (t) => {
+  const logged = captureLogs(t);
+  for (const lost of [0o500, 0o600, 0o400]) {
+    resetKey();
+    await writeKey({ url, key: "old" });
+    chmodSync(folder(), lost);
+    assert.deepEqual(await start(saved).rpc("grokbot-bridge.set-key", { revision: "r1", url, key: secret }), { ok: true, message: "Key saved for the saved URL." }, lost.toString(8));
+    assert.equal(mode(folder()), 0o700);
+    assert.deepEqual(await readKey(), { url, key: secret });
+  }
+  resetKey();
+  await writeKey({ url, key: secret });
+  chmodSync(secretPath(), 0o400);
+  assert.deepEqual(await readKey(), { url, key: secret });
+  assert.equal(mode(secretPath()), 0o600);
+  assert.ok(logged.every((line) => !line.includes(secret)));
+});
+
+test("a key folder or file the daemon cannot open is refused with its path and the chmod that fixes it", { skip: asRoot }, async (t) => {
+  const logged = captureLogs(t);
+  for (const lost of [0o300, 0o100, 0o000]) {
+    resetKey();
+    await writeKey({ url, key: secret });
+    chmodSync(folder(), lost);
+    const expected = `the key folder ${folder()} has mode ${lost.toString(8).padStart(3, "0")}, so the daemon cannot open it; run "chmod 700 ${folder()}" on the daemon host, then try again`;
+    await assert.rejects(readKey(), { message: expected });
+    const { rpc, hook } = start(saved);
+    assert.deepEqual(await rpc("grokbot-bridge.set-key", { revision: "r1", url, key: secret }), { ok: false, message: `Not saved: ${expected}.` });
+    assert.deepEqual(await rpc("grokbot-bridge.key-status", {}), { revision: "r1", saved: false, error: expected });
+    assert.equal(await hook({ request }), undefined);
+    // Following the advice is enough.
+    chmodSync(folder(), 0o700);
+    assert.deepEqual(await readKey(), { url, key: secret });
+  }
+  // A file without read access: the same advice for reads, and Save key replaces it.
+  resetKey();
+  await writeKey({ url, key: "old" });
+  chmodSync(secretPath(), 0o000);
+  await assert.rejects(readKey(), { message: `the key file ${secretPath()} has mode 000, so the daemon cannot open it; run "chmod 600 ${secretPath()}" on the daemon host, then try again` });
+  assert.equal((await start(saved).rpc("grokbot-bridge.set-key", { revision: "r1", url, key: secret })).ok, true);
+  assert.deepEqual(await readKey(), { url, key: secret });
+  assert.equal(mode(secretPath()), 0o600);
   assert.ok(logged.every((line) => !line.includes(secret)));
 });
 
@@ -289,9 +339,11 @@ test("agents get grokbot_send and the instructions only while the bridge can sen
   ]) {
     assert.equal(await start(values).hook({ request }), undefined, JSON.stringify(values));
   }
-  // A stored key no HTTP header can carry gives no tool either.
-  await writeKey({ url, key: `${secret}\nX-Other: y` });
-  assert.equal(await start(saved).hook({ request }), undefined);
+  // A stored key that breaks the Save key rule gives no tool either, also one Headers would take.
+  for (const bad of [`${secret}\nX-Other: y`, `${secret}\x01`, `${secret}\x7f`, `${secret}ē`, `${secret} `]) {
+    await writeKey({ url, key: bad });
+    assert.equal(await start(saved).hook({ request }), undefined, JSON.stringify(bad));
+  }
   resetKey();
   assert.equal(await start(saved).hook({ request }), undefined);
 });

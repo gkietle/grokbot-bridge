@@ -32,6 +32,9 @@ export type RowsInput = {
   test: { message: string; status?: number } | null;
   // The daemon holds newer settings than the form: only Reload helps.
   stale: boolean;
+  // The fields differ from the saved settings, and whether they pass their checks.
+  dirty: boolean;
+  fieldsOk: boolean;
 };
 
 // What the Key, Save key and Send test rows show and allow. Save key and Send test never overlap,
@@ -83,9 +86,15 @@ export function keyAndTestRows(input: RowsInput) {
   } else {
     testHint = missing ?? `Sends one test message to the saved URL with the key in the ${next.authHeader} header, as shown above, saved or not.`;
   }
+  // Save remounts the form, which would drop a typed key: Save waits until it is saved or cleared.
+  const saveHeldByKey = !!input.typedKey.trim();
   return {
-    // Save remounts the form, which would drop a typed key: Save waits until it is saved or cleared.
-    saveHeldByKey: !!input.typedKey.trim(),
+    saveHeldByKey,
+    // The remount would also drop the result of a test still running.
+    canSave: input.dirty && input.fieldsOk && !input.saving && !input.testing && !saveHeldByKey,
+    // Saving a key does not change the settings revision, so a key another app saved, or a check
+    // that failed, shows only after Reload asks again. Offered when it loses nothing.
+    offerReload: input.stale || (keyReady && (keySaved === false || !!keyError) && !input.dirty && !saveHeldByKey && !busy),
     keyDisabled: input.saving || input.savingKey || !keyReady,
     keyHint,
     keyPlaceholder: keyReady && keySaved ? "••••••••" : "key",
@@ -93,4 +102,15 @@ export function keyAndTestRows(input: RowsInput) {
     canTest: missing === null && !busy,
     testHint,
   };
+}
+
+export type TestResult = { message: string; status?: number; stale?: boolean };
+
+// What Send test shows: the daemon's result or, when its answer is lost, an unconfirmed test, since
+// the daemon may have posted it first.
+export function testOutcome(run: Promise<TestResult>): Promise<TestResult> {
+  return run.then(
+    (result) => result,
+    () => ({ message: "Unconfirmed: the daemon did not answer. The test may still have reached the webhook, and the routine may have been woken; check the bot before you test again." }),
+  );
 }

@@ -13,7 +13,7 @@ import {
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { protocolVersion, routineTemplate } from "../shared/routine";
 import { type BridgeSettings, bridgeSettings, headerNameProblem, keyStatusRpc, setKeyRpc, testRpc, urlProblem } from "../shared/settings";
-import { draftValues, type Edits, keyAndTestRows } from "./draft";
+import { draftValues, type Edits, keyAndTestRows, testOutcome } from "./draft";
 
 export function BridgeSettingsScreen() {
   const settings = useSettings(bridgeSettings);
@@ -147,6 +147,8 @@ function BridgeForm({ saved, revision, saving, saveError, save, reload, reloadAc
     testing,
     test,
     stale,
+    dirty,
+    fieldsOk: !urlError && !headerError && !lengthError,
   });
 
   return (
@@ -234,11 +236,13 @@ function BridgeForm({ saved, revision, saving, saveError, save, reload, reloadAc
           hint={
             rows.saveHeldByKey && dirty
               ? "Press Save key first, or clear Key: Save reloads the form, which would drop the typed key."
-              : "Applies to the next send. A new bot name reaches an agent when it next opens. A new URL needs its key saved again."
+              : testing && dirty
+                ? "Wait for Send test: Save reloads the form, which would drop its result."
+                : "Applies to the next send. A new bot name reaches an agent when it next opens. A new URL needs its key saved again."
           }
           error={saveError}
           actionLabel={saving ? "Saving…" : "Save"}
-          disabled={!dirty || !!urlError || !!headerError || !!lengthError || saving || rows.saveHeldByKey}
+          disabled={!rows.canSave}
           onPress={() => void save(next, revision)}
         />
         <SettingsAction
@@ -248,7 +252,7 @@ function BridgeForm({ saved, revision, saving, saveError, save, reload, reloadAc
           disabled={!dirty || saving || savingKey || testing}
           onPress={reload}
         />
-        {(saveError || stale) && reloadAction}
+        {(saveError || rows.offerReload) && reloadAction}
         <SettingsAction
           label="Send test"
           hint={rows.testHint}
@@ -256,14 +260,11 @@ function BridgeForm({ saved, revision, saving, saveError, save, reload, reloadAc
           disabled={!rows.canTest}
           onPress={() => {
             setTesting(true);
-            runTest({ revision, authHeader: next.authHeader })
-              .then(
-                (result) => {
-                  if (result.stale) setStale(true);
-                  setTest({ message: result.message, status: result.status });
-                },
-                () => setTest({ message: "Not delivered: the daemon did not answer." }),
-              )
+            testOutcome(runTest({ revision, authHeader: next.authHeader }))
+              .then((result) => {
+                if (result.stale) setStale(true);
+                setTest({ message: result.message, status: result.status });
+              })
               .finally(() => setTesting(false));
           }}
         />
