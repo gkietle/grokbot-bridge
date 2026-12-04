@@ -1,6 +1,6 @@
 {
   "name": "grokbot-bridge",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Lets every agent on a Paseo daemon message an external bot, such as a Grok routine, through one webhook.",
   "keywords": ["paseo", "paseo-plugin", "grok", "webhook", "agents"],
   "license": "MIT",
@@ -18,7 +18,8 @@
     "server/",
     "shared/",
     "client/",
-    "docs/"
+    "docs/",
+    "media/"
   ],
   "scripts": {
     "typecheck": "tsc --noEmit",
