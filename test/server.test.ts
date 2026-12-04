@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { chmodSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { homedir, tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { open } from "node:fs/promises";
 import { test, type TestContext } from "node:test";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import contribute from "../index.server.ts";
@@ -47,6 +48,8 @@ function start(values: BridgeSettings, revision = "r1") {
 const request = { agentId: "a1", purpose: "interactive", background: false, labels: { role: "builder" }, tools: [], appendSystemPrompt: ["earlier"] };
 
 function resetKey() {
+  // A test may leave the folder without owner access.
+  if (lstatSync(join(home, "grokbot-bridge"), { throwIfNoEntry: false })?.isDirectory()) chmodSync(join(home, "grokbot-bridge"), 0o700);
   rmSync(join(home, "grokbot-bridge"), { recursive: true, force: true });
 }
 
@@ -94,6 +97,102 @@ test("a key file or folder that others can read is set back to 600 and 700 befor
   assert.equal(mode(secretPath()), 0o600);
   assert.equal(logged.filter((line) => /could be read by other users/.test(line)).length, 2);
   assert.ok(logged.every((line) => !line.includes(secret)));
+});
+
+// Root opens anything, so these modes block nothing there.
+const asRoot = process.getuid?.() === 0;
+
+test("a key folder or file that lost owner bits is set back to 700 and 600, and Save key works again", { skip: asRoot }, async (t) => {
+  const logged = captureLogs(t);
+  for (const lost of [0o500, 0o600, 0o400]) {
+    resetKey();
+    await writeKey({ url, key: "old" });
+    chmodSync(folder(), lost);
+    assert.deepEqual(await start(saved).rpc("grokbot-bridge.set-key", { revision: "r1", url, key: secret }), { ok: true, message: "Key saved for the saved URL." }, lost.toString(8));
+    assert.equal(mode(folder()), 0o700);
+    assert.deepEqual(await readKey(), { url, key: secret });
+  }
+  resetKey();
+  await writeKey({ url, key: secret });
+  chmodSync(secretPath(), 0o400);
+  assert.deepEqual(await readKey(), { url, key: secret });
+  assert.equal(mode(secretPath()), 0o600);
+  assert.ok(logged.every((line) => !line.includes(secret)));
+});
+
+// Runs the chmod a refusal names, as the owner would paste it into a shell.
+function pasteChmod(message: string) {
+  const command = /run "(chmod .*)" on the daemon host/.exec(message)?.[1];
+  assert.ok(command, message);
+  execFileSync("sh", ["-c", command]);
+}
+
+// A Paseo home whose path needs quoting in a shell.
+function oddHome(t: TestContext) {
+  const odd = join(home, "it's a home");
+  mkdirSync(odd, { recursive: true });
+  process.env.PASEO_HOME = odd;
+  t.after(() => {
+    process.env.PASEO_HOME = home;
+    for (const path of [join(odd, "grokbot-bridge", "secret.json"), join(odd, "grokbot-bridge")]) {
+      if (lstatSync(path, { throwIfNoEntry: false })) chmodSync(path, 0o700);
+    }
+    rmSync(odd, { recursive: true, force: true });
+  });
+  return { dir: join(odd, "grokbot-bridge"), file: join(odd, "grokbot-bridge", "secret.json") };
+}
+
+test("a key folder or file the daemon cannot open is refused with its path, both modes and a chmod that is safe to paste", { skip: asRoot }, async (t) => {
+  const logged = captureLogs(t);
+  const { dir, file } = oddHome(t);
+  for (const lost of [0o300, 0o100, 0o000]) {
+    await writeKey({ url, key: secret });
+    chmodSync(dir, lost);
+    const expected = `the key folder ${dir} has mode ${lost.toString(8).padStart(3, "0")} and needs 700; the daemon cannot open it; run "chmod 700 '${home}/it'\\''s a home/grokbot-bridge'" on the daemon host, then try again`;
+    const error = await readKey().then(() => null, (thrown: Error) => thrown.message);
+    assert.equal(error, expected);
+    const { rpc, hook } = start(saved);
+    assert.deepEqual(await rpc("grokbot-bridge.set-key", { revision: "r1", url, key: secret }), { ok: false, message: `Not saved: ${error}.` });
+    assert.deepEqual(await rpc("grokbot-bridge.key-status", {}), { revision: "r1", saved: false, error });
+    assert.equal(await hook({ request }), undefined);
+    // Pasting the command the message names is enough.
+    pasteChmod(error!);
+    assert.equal(mode(dir), 0o700);
+    assert.deepEqual(await readKey(), { url, key: secret });
+  }
+  // A file without read access: the same advice for reads, and Save key replaces it.
+  await writeKey({ url, key: "old" });
+  chmodSync(file, 0o000);
+  const error = await readKey().then(() => null, (thrown: Error) => thrown.message);
+  assert.match(error ?? "", /^the key file .* has mode 000 and needs 600; the daemon cannot open it; run "chmod 600 '.*'" on the daemon host, then try again$/);
+  pasteChmod(error!);
+  assert.deepEqual(await readKey(), { url, key: "old" });
+  chmodSync(file, 0o000);
+  assert.equal((await start(saved).rpc("grokbot-bridge.set-key", { revision: "r1", url, key: secret })).ok, true);
+  assert.deepEqual(await readKey(), { url, key: secret });
+  assert.equal(mode(file), 0o600);
+  assert.ok(logged.every((line) => !line.includes(secret)));
+});
+
+test("a key folder whose mode the daemon cannot change is refused with its path, both modes and the chmod, also by Save key", async (t) => {
+  resetKey();
+  await writeKey({ url, key: secret });
+  chmodSync(folder(), 0o755);
+  // A read-only file system, say: the descriptor opens, the mode change fails.
+  const handle = await open(folder(), "r");
+  const proto = Object.getPrototypeOf(handle) as { chmod(mode: number): Promise<void> };
+  await handle.close();
+  t.mock.method(proto, "chmod", async () => {
+    throw Object.assign(new Error("read-only file system"), { code: "EROFS" });
+  });
+  const expected = `the key folder ${folder()} has mode 755 and needs 700; the daemon could not change it (EROFS); run "chmod 700 '${folder()}'" on the daemon host, then try again`;
+  await assert.rejects(readKey(), { message: expected });
+  const { rpc, hook } = start(saved);
+  assert.deepEqual(await rpc("grokbot-bridge.set-key", { revision: "r1", url, key: secret }), { ok: false, message: `Not saved: ${expected}.` });
+  assert.deepEqual(await rpc("grokbot-bridge.key-status", {}), { revision: "r1", saved: false, error: expected });
+  assert.equal(await hook({ request }), undefined);
+  t.mock.restoreAll();
+  chmodSync(folder(), 0o700);
 });
 
 test("a key folder or file of another user is refused, and the screen and the agent-open hook say so", async (t) => {
@@ -289,9 +388,17 @@ test("agents get grokbot_send and the instructions only while the bridge can sen
   ]) {
     assert.equal(await start(values).hook({ request }), undefined, JSON.stringify(values));
   }
-  // A stored key no HTTP header can carry gives no tool either.
-  await writeKey({ url, key: `${secret}\nX-Other: y` });
-  assert.equal(await start(saved).hook({ request }), undefined);
+  // A stored key that breaks the Save key rule gives no tool either, also one Headers would take,
+  // and the screen counts it as not saved, so Send test stays off and the hint says to save it again.
+  for (const bad of [`${secret}\nX-Other: y`, `${secret}\x01`, `${secret}\x7f`, `${secret}ē`, `${secret} `]) {
+    await writeKey({ url, key: bad });
+    const { hook, rpc } = start(saved);
+    assert.equal(await hook({ request }), undefined, JSON.stringify(bad));
+    const status = (await rpc("grokbot-bridge.key-status", {})) as { saved: boolean; error?: string };
+    assert.equal(status.saved, false, JSON.stringify(bad));
+    assert.match(String(status.error), /^the saved key cannot be sent \(.*\); save the key again in Settings > Plugins > Grok Bot bridge$/);
+    assert.ok(!String(status.error).includes(secret));
+  }
   resetKey();
   assert.equal(await start(saved).hook({ request }), undefined);
 });

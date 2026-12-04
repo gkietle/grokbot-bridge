@@ -135,3 +135,9 @@ export function headerNameProblem(name: string): string | null {
   if (reserved.has(lower) || lower.startsWith("sec-") || lower.startsWith("proxy-")) return "The plugin or fetch sets this header itself; use another name.";
   return null;
 }
+
+// The key Save key stores, and the stored key a send uses: printable ASCII without spaces at either
+// end, which every header value can carry as is (fetch refuses control characters that Headers takes).
+export function keyProblem(key: string): string | null {
+  return key.length > 0 && key.length <= 4_096 && /^[\x21-\x7e](?:[\x20-\x7e]*[\x21-\x7e])?$/.test(key) ? null : "a key is 1 to 4096 printable ASCII characters";
+}

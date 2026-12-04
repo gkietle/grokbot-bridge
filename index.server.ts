@@ -1,8 +1,8 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
-import { agentInstructions, prefix, rateLimit, type ReadSettings, sendTest, sendTool, webhookOf } from "./server/bridge.ts";
+import { agentInstructions, prefix, rateLimit, type ReadSettings, sendTest, sendTool, storedKeyProblem, webhookOf } from "./server/bridge.ts";
 import { readKey, writeKey } from "./server/secret.ts";
 import { reasonOf, SendError, type SettingsWithKey } from "./server/send.ts";
-import { type BridgeSettings, bridgeSettings, keyStatusRpc, setKeyRpc, testRpc, urlProblem } from "./shared/settings.ts";
+import { type BridgeSettings, bridgeSettings, keyProblem, keyStatusRpc, setKeyRpc, testRpc, urlProblem } from "./shared/settings.ts";
 
 const settingsPath = "Settings > Plugins > Grok Bot bridge";
 const stale = "the settings changed since this screen showed them; check the URL shown and try again";
@@ -50,9 +50,8 @@ export default function contribute(server: PluginServerContext) {
       if (url !== state.values.url) throw new SendError("the URL shown is not the saved URL; save the URL first, then the key");
       if (urlProblem(url)) throw new SendError("save an https webhook URL first");
       const value = key.trim();
-      if (!value || value.length > 4_096 || !/^[\x21-\x7e](?:[\x20-\x7e]*[\x21-\x7e])?$/.test(value)) {
-        throw new SendError("a key is 1 to 4096 printable ASCII characters");
-      }
+      const problem = keyProblem(value);
+      if (problem) throw new SendError(problem);
       try {
         await writeKey({ url, key: value });
       } catch (error) {
@@ -74,7 +73,10 @@ export default function contribute(server: PluginServerContext) {
   server.handle(keyStatusRpc, async () => {
     const state = await ready();
     try {
-      return { revision: state.revision, saved: !!(await withKey(state.values)).key };
+      const { key } = await withKey(state.values);
+      // A key no send would use counts as not saved, as for the agent-open hook.
+      const problem = key ? storedKeyProblem(key) : null;
+      return problem ? { revision: state.revision, saved: false, error: problem } : { revision: state.revision, saved: !!key };
     } catch (error) {
       return { revision: state.revision, saved: false, error: reasonOf(error) };
     }

@@ -26,6 +26,14 @@ function unsafe(why: string): SendError {
 
 const code = (error: unknown) => (error as NodeJS.ErrnoException)?.code;
 
+const octal = (mode: number) => (mode & 0o777).toString(8).padStart(3, "0");
+
+// A mode the daemon cannot set itself: the path, both modes, and a chmod that is safe to paste.
+function modeError(name: string, path: string, current: number, mode: number, why: string): SendError {
+  const quoted = `'${path.replaceAll("'", "'\\''")}'`;
+  return new SendError(`the key ${name} ${path} has mode ${octal(current)} and needs ${octal(mode)}; ${why}; run "chmod ${octal(mode)} ${quoted}" on the daemon host, then try again`);
+}
+
 // Refuses a link or the wrong kind of entry, as lstat sees it. On Linux and macOS this only words
 // the refusal; the checks that count run on the open descriptor.
 async function checkEntry(path: string, folder: boolean): Promise<boolean> {
@@ -43,11 +51,12 @@ async function checkEntry(path: string, folder: boolean): Promise<boolean> {
 }
 
 // Opens the key's folder or file without following a link and checks what was opened: a real folder,
-// or a regular file with no other name, of the daemon's user. Access for group or others is taken
-// away through the same descriptor; anything else is refused. Null when it does not exist.
+// or a regular file with no other name, of the daemon's user. Its mode is set back to 700 or 600
+// through the same descriptor; anything else is refused. Null when it does not exist.
 async function openOwn(path: string, folder: boolean): Promise<FileHandle | null> {
   const name = folder ? "folder" : "file";
   let handle: FileHandle;
+  const mode = folder ? 0o700 : 0o600;
   try {
     handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | (folder ? constants.O_DIRECTORY : constants.O_NONBLOCK));
   } catch (error) {
@@ -55,6 +64,12 @@ async function openOwn(path: string, folder: boolean): Promise<FileHandle | null
     if (["ELOOP", "ENOTDIR", "EMLINK"].includes(code(error) ?? "")) {
       await checkEntry(path, folder);
       throw unsafe(`its ${name} changed while it was checked`);
+    }
+    // No descriptor to repair through, and a change by path could follow a link: the owner fixes it.
+    if (code(error) === "EACCES" && (await checkEntry(path, folder))) {
+      const info = await lstat(path);
+      if (info.uid !== process.getuid?.()) throw unsafe(`its ${name} belongs to another user`);
+      throw modeError(name, path, info.mode, mode, "the daemon cannot open it");
     }
     throw error;
   }
@@ -65,11 +80,17 @@ async function openOwn(path: string, folder: boolean): Promise<FileHandle | null
     // Another name for the file would get the mode change too, and could keep a copy of the key. A
     // count of 0 is a file a concurrent save just replaced: complete, and fine to read.
     if (!folder && info.nlink > 1) throw unsafe("its file has another name (a hard link)");
-    if (info.mode & 0o077) {
-      const mode = folder ? 0o700 : 0o600;
-      await handle.chmod(mode);
+    // Owner bits a restore dropped would make every save fail; group and other bits would expose the key.
+    if ((info.mode & 0o777) !== mode) {
+      try {
+        await handle.chmod(mode);
+      } catch (error) {
+        throw modeError(name, path, info.mode, mode, `the daemon could not change it${code(error) ? ` (${code(error)})` : ""}`);
+      }
       console.error(
-        `grokbot-bridge: the key ${name} could be read by other users; its mode is now ${mode.toString(8)}. If anyone else could read the key, issue a new one in the bot and save it again.`,
+        info.mode & 0o077
+          ? `grokbot-bridge: the key ${name} could be read by other users; its mode is now ${mode.toString(8)}. If anyone else could read the key, issue a new one in the bot and save it again.`
+          : `grokbot-bridge: the key ${name} had mode ${octal(info.mode)}; its mode is now ${mode.toString(8)}.`,
       );
     }
     return handle;

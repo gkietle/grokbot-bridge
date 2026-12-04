@@ -31,7 +31,7 @@ flowchart LR
 ## Requirements
 
 - Paseo 0.19.0 or later, on any OS the daemon runs on.
-- **Settings › Host › Tools & prompts › Enable tools** turned on. Tools added by plugins follow that switch.
+- **Settings › Host › Tools & prompts › Enable tools** turned on (on by default). Tools added by plugins follow that switch.
 - A bot service that can:
   - start a routine on an HTTPS webhook POST and hand it the request body, and
   - give that routine an MCP connection to this daemon with at least `send_agent_prompt`, so it can answer.
@@ -52,6 +52,17 @@ Directly from the repository:
 paseo plugin add git:gkietle/grokbot-bridge
 ```
 
+That installs the latest commit on `main`. To pin a release, add its tag: `paseo plugin add git:gkietle/grokbot-bridge --ref v0.2.0`. A git install shows its commit, not `0.2.0`, as the version in the plugin's **Details**.
+
+On a fresh Paseo, plugins are turned off for the whole daemon: `paseo plugin ls` shows the plugin as `disabled`, and **Settings › Plugins** says "Plugins are off". Turn them on there with **Turn on**, or from the CLI:
+
+```bash
+paseo daemon config set pluginsEnabled true
+paseo daemon reload
+```
+
+`paseo plugin ls` then shows `running`.
+
 There are no runtime dependencies to install. Paseo supplies the SDK, React and Zod.
 
 Right after install, no agent has the tool yet. It appears once the setup below is done.
@@ -59,6 +70,13 @@ Right after install, no agent has the tool yet. It appears once the setup below 
 ## Set up both sides
 
 You need the Paseo app connected to the daemon, and the bot service's console. Steps 1, 4, 5 and 6 happen in the bot service, the rest in Paseo.
+
+### 0. Paseo side: set a daemon password
+
+The bot's connection in [step 6](#6-bot-side-give-the-bot-a-paseo-mcp-connection) needs a daemon password, and setting one disconnects every connected app, so do it first if the daemon has none.
+
+1. In a terminal on the daemon host, run `paseo daemon set-password`, then `paseo daemon restart`. `set-password` reads the password from the terminal; a script can set `PASEO_PASSWORD` in the daemon's environment instead. The password takes effect only after the restart. **Without a password, `/mcp/agents` accepts anyone who can reach it.** Use a long random one.
+2. After the restart, apps connected to the daemon go offline: **Settings › Hosts** shows the host `Offline`, and the plugin's settings page says "This plugin is not installed or listed". Reconnect with the password: open the host in **Settings › Hosts**, or choose **Add host › Direct connection** with the same host and port and the password, which merges into the existing host. CLIs that connect to the daemon's address directly need the password too.
 
 ### 1. Bot side: create the webhook routine
 
@@ -68,7 +86,7 @@ The webhook must answer **HTTP 2xx as soon as it accepts the message**, before t
 
 ### 2. Paseo side: URL, Auth header and key
 
-Open **Settings › Plugins › Grok Bot bridge**.
+Open **Settings › Plugins › Grok Bot bridge**. The first time, the app asks "Allow plugin in this app?": press **Allow**.
 
 1. Set **Webhook URL** to the routine's POST URL. It must be `https://` with a plain host name or IPv4 address.
 2. Set **Auth header** to the header the routine checks:
@@ -102,7 +120,7 @@ The bot answers by calling `send_agent_prompt` on this daemon, so it needs an MC
 
 The daemon listens only on `127.0.0.1:6767` by default, so a bot elsewhere cannot reach it until you make it reachable:
 
-1. **Set a daemon password** if there is none: `paseo daemon set-password`, then `paseo daemon restart`. The password takes effect only after the restart, so do both before the next step opens anything. **Without a password, `/mcp/agents` accepts anyone who can reach it.** Use a long random one. From then on, apps and CLIs that connect to the daemon's address directly ask for the password too.
+1. **Check that the daemon has a password** ([step 0](#0-paseo-side-set-a-daemon-password)) before the next step opens anything.
 2. **Make the endpoint reachable**, preferably over a private network:
    - **Preferred, when your bot service can reach a private network you control**, such as a tailnet or VPN. Restrict the bot's node with an ACL so it reaches only the daemon's port. A TLS front on that network, such as `tailscale serve` forwarding to `127.0.0.1:6767`, gives the `https://` URL many MCP clients require and keeps the endpoint off the internet. Alternatively, add the daemon's private address to its listen addresses: `paseo daemon config set --string daemon.listen "127.0.0.1:6767,<private address>:6767"`. The extra address applies without a restart; only a change to the first address needs `paseo daemon restart`.
      For Grok, what is known: [Grok Bot's private-networks docs](https://docs.grok.com/grok-bot/private-networks) describe **Connect Tailscale**: a team admin enables Grok Bot's Tailscale app, each member signs in, and that member's Bots reach MCP servers on the tailnet through the member's own Grok Bot device. In one real test, a Grok bot on a tailnet did reach a tailnet-only `tailscale serve` endpoint. Custom MCP connectors in Grok chat are a different path: [their docs](https://docs.grok.com/grok/connectors/custom-mcp-tunneling) say Grok rejects localhost and private addresses and suggest a public tunnel.
@@ -148,9 +166,9 @@ Open a new agent, or reload one that was open before setup. Ask it to send the b
 | **Save key** | — | Stores the key for the saved URL in a file on the daemon host (see [Security](#security)). Available once a key is typed and an https URL is saved and unchanged on screen, and not while **Send test** runs. The daemon refuses it when the URL shown is not the saved URL, or when the settings changed since the screen loaded. |
 | **Bot name** | `Grok Bot` | How agents see the bot in the tool and its instructions. Reaches an agent when it next opens. |
 | **Message length** | 8000 | The most characters one message may carry, 200 to 100000. A longer message is refused before it is sent. |
-| **Save** | — | Saves every row except the key. When another app saves first, the screen reloads with the new values and a save based on the old ones is refused. A new URL needs its key saved again. |
+| **Save** | — | Saves every row except the key. Not available while **Send test** runs. When another app saves first, the screen reloads with the new values and a save based on the old ones is refused. A new URL needs its key saved again. |
 | **Discard changes** | — | **Discard** reads the saved settings again and puts every field back to them. |
-| **Reload** | — | Shown when a save failed, or when the daemon holds newer settings than the screen. Reads the saved settings again and clears the error. Unsaved edits are lost. |
+| **Reload** | — | Shown when a save failed, when the daemon holds newer settings than the screen, or, with no edits and no typed key, when the check for a saved key found none or failed, for example after another app saved the first key. Reads the saved settings again and clears the error. Unsaved edits are lost. |
 | **Send test** | — | Sends one test message to the saved URL with the saved key, in the header shown in **Auth header**, saved or not. Available when the saved settings have Enabled on and an https URL, the URL is unchanged on screen, a key is saved for it, the Auth header shown is valid, and no save is running; otherwise its hint names what is missing. While the Auth header shown is not saved, the result says agents still use the saved one until you press **Save**. |
 | **Routine prompt** | — | **Copy** puts the bot routine's instructions for protocol v1 on the clipboard. Copy them again after every plugin update. |
 
@@ -189,7 +207,7 @@ The exact strings, retries, rate limits and body fields are in [docs/protocol.md
 
 ## Security
 
-- **Where the key lives.** In `$PASEO_HOME/grokbot-bridge/secret.json` on the daemon host, or `~/.paseo/grokbot-bridge/secret.json` without `PASEO_HOME`. On Linux and macOS the file has mode 600 and its folder mode 700, so only the daemon's user can read it. Apps connected to the daemon never receive the key: they can only save a new one and ask whether one is saved. Before each use, and before a save, the plugin refuses a folder or file that is a link or not a real folder or file. On Linux and macOS, before each use, it also checks the opened folder and file: they must belong to the daemon's user, and the file must have no other name (hard link). It sets their modes back to 700 and 600 when others could read them. A save writes a new file in the key's place, so another name of the old file keeps only the old key. On Windows it checks only for links and the kind of entry; the file's access is whatever the folder's permissions give. The file survives plugin updates, and uninstalling the plugin leaves it in place: to remove the key, delete the file.
+- **Where the key lives.** In `$PASEO_HOME/grokbot-bridge/secret.json` on the daemon host, or `~/.paseo/grokbot-bridge/secret.json` without `PASEO_HOME`. On Linux and macOS the file has mode 600 and its folder mode 700, so only the daemon's user can read it. Apps connected to the daemon never receive the key: they can only save a new one and ask whether one is saved. Before each use, and before a save, the plugin refuses a folder or file that is a link or not a real folder or file. On Linux and macOS, before each use, it also checks the opened folder and file: they must belong to the daemon's user, and the file must have no other name (hard link). It sets their modes back to 700 and 600 when they differ, for example after a restore; a folder or file it cannot open, or whose mode it cannot change, is refused with its path, both modes and the `chmod` that fixes it. A save writes a new file in the key's place, so another name of the old file keeps only the old key. On Windows it checks only for links and the kind of entry; the file's access is whatever the folder's permissions give. The file survives plugin updates, and uninstalling the plugin leaves it in place: to remove the key, delete the file. These checks assume that no other user can write to the Paseo home or the folders above it. Node has no `openat`, so the plugin cannot bind a save to the folder it checked; a folder swapped in between by such a user is out of scope.
 - **Where the key goes.** Only to the exact URL it was saved for, in the one header named in **Auth header**, over `https://`. Redirects are never followed. When the saved URL changes, the key counts as not saved and the tool is no longer attached. The plugin never logs the key or returns it to an agent, and its error messages name no URL, key or network address.
 - **Where messages go.** The message text and the sender's agent id, title, `role` label and workspace id go to the webhook, and from there to the bot's service. The plugin collects no host names, paths, files or session history itself. It does forward the text and title the agent supplies, which can contain any of them.
 - **What agents see.** Every agent that gets the tool also gets a short paragraph about `grokbot_send` in its system prompt. That text goes to the agent's model provider like the rest of the prompt. The bot's answers arrive as ordinary prompts.
@@ -200,7 +218,7 @@ The exact strings, retries, rate limits and body fields are in [docs/protocol.md
 
 ## Troubleshooting
 
-**Results of Send test and `grokbot_send`.** Send test reports `Delivered test <id> (1 try).` (or `2 tries`, `3 tries` after retries) or `Not delivered: <reason>.`. For `grokbot_send` results, see [What agents get back](#what-agents-get-back). The reasons are the same for both.
+**Results of Send test and `grokbot_send`.** Send test reports `Delivered test <id> (1 try).` (or `2 tries`, `3 tries` after retries), `Not delivered: <reason>.`, or `Unconfirmed: <reason>.` with the test's id, in the same cases as `grokbot_send` (see [What agents get back](#what-agents-get-back)). When the daemon's answer to the screen is lost, Send test is `Unconfirmed` too. The reasons are the same for both.
 
 | Result | Meaning and fix |
 | --- | --- |
@@ -212,11 +230,12 @@ The exact strings, retries, rate limits and body fields are in [docs/protocol.md
 | `3 tries failed (HTTP 503; …)` | The bot service is failing or down. Try later. |
 | `… (network error ENOTFOUND; …)` | The daemon host cannot resolve or reach the URL. Other codes: `ECONNREFUSED`, `ECONNRESET`, … |
 | `… (no answer in 8 s; …)` | The webhook did not answer in time. It must return 2xx as soon as it accepts ([step 1](#1-bot-side-create-the-webhook-routine)). |
-| `Unconfirmed: …` from `grokbot_send` | A try hit a 5xx, a network error or a timeout (even if a later try got a 3xx or 4xx). The bot may have been woken. Ask the bot about the id before repeating anything with consequences. |
+| `Unconfirmed: …` | A try hit a 5xx, a network error or a timeout (even if a later try got a 3xx or 4xx), or the screen lost the daemon's answer to Send test. The bot may have been woken. Ask the bot about the id before repeating anything with consequences. |
 | `Not delivered: grokbot-bridge is not configured: …` | Save a Webhook URL, then save a key for it. |
 | `Not delivered: the webhook URL is not an https URL; …` | Enter a valid https URL and save. |
 | `Not delivered: the Auth header setting is not a header name the plugin can send; …` | Choose another header name, such as `Authorization` or `X-Automation-Key`. |
-| `Not delivered: the saved key cannot be read; …` or `… key file is damaged; …` | Save the key again. |
+| `Not delivered: the saved key cannot be read; …`, `… key file is damaged; …` or `… the saved key cannot be sent (…); …` (also in the **Key** hint) | Save the key again. |
+| `… the key folder <path> has mode 300 and needs 700; …` (or `the key file …`) | The daemon cannot open the folder or file, or cannot change its mode. Run the `chmod` the message names on the daemon host, then try again. |
 | `… the saved key is not safe to use (its folder is a link); …` (or `… belongs to another user`, `… is not a real file`, `… has another name (a hard link)`) | The key's folder or file is not the daemon user's own. Delete the `grokbot-bridge` folder in the Paseo home, then save the key again. |
 | `Not delivered: rate limit, at most 6 messages a minute from one agent.` | The agent sent too often (or `… 30 messages a minute from all agents`). Wait a minute. |
 | `Not delivered: grokbot-bridge is turned off …` | Turn **Enabled** on and save. |
@@ -224,6 +243,8 @@ The exact strings, retries, rate limits and body fields are in [docs/protocol.md
 | `Settings changed on another client. Reload before saving again.` under **Save** | Press **Reload**; your unsaved edits are lost. |
 | `Not saved: the URL shown is not the saved URL; …` | Press **Save** first, then **Save key**. |
 | `Not saved: the key file could not be written; …` | The daemon could not write to its data folder. The log line names the error code. |
+| The plugin's settings page shows only **Details** | Plugins are turned off on the daemon. Turn them on ([Install](#install)). |
+| "This plugin is not installed or listed" right after a daemon restart | The app is not connected to the daemon, often because a password was just set. Reconnect with the password ([step 0](#0-paseo-side-set-a-daemon-password)). |
 | **Stored settings are invalid** with a **Reset** button | The stored settings do not parse. Press **Reset**, then set them up again. |
 
 **An agent has no `grokbot_send`.** The agent gets the tool when it opens, and only if all of these hold:

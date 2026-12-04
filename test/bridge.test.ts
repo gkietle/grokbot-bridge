@@ -187,7 +187,10 @@ test("a saved key an HTTP header cannot carry is refused before any POST, and st
   const settings = { ...base, url: hook.url, key: `${key}\nX-Other: y` };
   const result = await send(settings, { text: "hi" });
   // Refused before any POST, so the result carries no id and no talk of a late answer.
-  assert.equal(result.text, "Not delivered: the saved key has characters an HTTP header cannot carry.");
+  assert.equal(
+    result.text,
+    "Not delivered: the saved key cannot be sent (a key is 1 to 4096 printable ASCII characters); save the key again in Settings > Plugins > Grok Bot bridge.",
+  );
   assertNoSecret(result.text, hook.url);
   const test = await sendTest(async () => settings);
   assertNoSecret(test.message, hook.url);
@@ -201,6 +204,9 @@ test("a stored key or Auth header that cannot be sent is refused before the rate
   const counting: Limit = () => void counted++;
   for (const settings of [
     { ...base, url: hook.url, key: `${key}\nX-Other: y` },
+    // Headers takes this byte, but fetch refuses it on every try, as a "network error".
+    { ...base, url: hook.url, key: `${key}\x01` },
+    { ...base, url: hook.url, key: ` ${key}` },
     { ...base, url: hook.url, authHeader: "Content-Type" },
   ]) {
     for (let i = 0; i < 10; i++) assert.equal((await send(settings, { text: "hi" }, "builder", counting)).isError, true);
@@ -282,8 +288,38 @@ test("Send test explains a refusal or a failure without the URL or key", async (
   });
   const hook = httpsWebhook(t, [403]);
   const result = await sendTest(async () => ({ ...base, url: hook.url }));
-  assert.deepEqual(result, { ok: false, message: "Not delivered: 1 try failed (HTTP 403).", status: 403 });
+  const { id } = JSON.parse(hook.got[0].body) as Message;
+  assert.deepEqual(result, { ok: false, message: `Not delivered: 1 try failed (HTTP 403). The webhook refused test ${id}.`, status: 403 });
   assertNoSecret(result.message, hook.url);
+});
+
+test("a Send test that may have woken the routine is unconfirmed, with its id", async (t) => {
+  // One fetch stand-in for concurrent tests: the URL picks how each try fails.
+  const ids = new Map<string, string>();
+  const tries = new Map<string, number>();
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    ids.set(url, (JSON.parse(String(init.body)) as Message).id);
+    tries.set(url, (tries.get(url) ?? 0) + 1);
+    if (url.endsWith("/5xx")) return new Response(null, { status: 503 });
+    if (url.endsWith("/5xx-then-401")) return new Response(null, { status: tries.get(url) === 1 ? 503 : 401 });
+    throw new TypeError("fetch failed", { cause: { code: "ECONNRESET" } });
+  });
+  const cases: [string, RegExp, number | undefined][] = [
+    ["https://hook.example/5xx", /^Unconfirmed: 3 tries failed \(HTTP 503; HTTP 503; HTTP 503\)/, 503],
+    ["https://hook.example/network", /^Unconfirmed: 3 tries failed \(network error ECONNRESET; /, undefined],
+    // The first try may have been taken, so the later refusal does not settle it.
+    ["https://hook.example/5xx-then-401", /^Unconfirmed: 2 tries failed \(HTTP 503; HTTP 401\)/, 401],
+  ];
+  const results = await Promise.all(cases.map(([url]) => sendTest(async () => ({ ...base, url }))));
+  cases.forEach(([url, reason, status], i) => {
+    const result = results[i];
+    assert.equal(result.ok, false);
+    assert.match(result.message, reason);
+    assert.ok(result.message.includes(`test ${ids.get(url)}`), result.message);
+    assert.match(result.message, /routine may have been woken/);
+    assert.equal(result.status, status);
+    assertNoSecret(result.message, url);
+  });
 });
 
 // The quoted first lines a text names: the answer line is the only one left in protocol v1.

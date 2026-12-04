@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { draftValues, keyAndTestRows, type RowsInput } from "../client/draft.ts";
+import { draftValues, keyAndTestRows, type RowsInput, testOutcome } from "../client/draft.ts";
 import { type BridgeSettings, bridgeSettings, headerNameProblem, urlProblem } from "../shared/settings.ts";
 
 const saved: BridgeSettings = { enabled: true, url: "https://bot.example/hook/1", authHeader: "Authorization", botName: "Grok Bot", textMax: 8000 };
@@ -107,7 +107,7 @@ test("version 2 settings drop the Key and Header of version 1", async () => {
 });
 
 // A saved URL with a key and nothing in progress: the state where Save key and Send test work.
-const ready: RowsInput = { saved, next: saved, savedUrlOk: true, headerOk: true, keySaved: true, keyError: null, typedKey: "", saving: false, savingKey: false, testing: false, test: null, stale: false };
+const ready: RowsInput = { saved, next: saved, savedUrlOk: true, headerOk: true, keySaved: true, keyError: null, typedKey: "", saving: false, savingKey: false, testing: false, test: null, stale: false, dirty: false, fieldsOk: true };
 
 test("the Key input takes a key only while the URL shown is the saved URL", () => {
   const firstRun = { ...saved, url: "" };
@@ -184,4 +184,44 @@ test("a form older than the daemon's settings sends Key, Save key and Send test 
   assert.equal(rows.testHint, "The settings changed on the daemon; press Reload.");
   assert.equal(rows.canSaveKey, false);
   assert.equal(rows.canTest, false);
+});
+
+test("Save waits while Send test runs, so the remount cannot drop the test result", () => {
+  const edited = { ...ready, next: { ...saved, authHeader: "X-Automation-Key" }, dirty: true };
+  assert.equal(keyAndTestRows(edited).canSave, true);
+  assert.equal(keyAndTestRows({ ...edited, testing: true }).canSave, false);
+  assert.equal(keyAndTestRows({ ...edited, saving: true }).canSave, false);
+  assert.equal(keyAndTestRows({ ...edited, typedKey: "k" }).canSave, false);
+  assert.equal(keyAndTestRows({ ...edited, fieldsOk: false }).canSave, false);
+  assert.equal(keyAndTestRows({ ...ready, dirty: false }).canSave, false);
+});
+
+test("a clean form whose key check found no key or failed offers Reload, which checks again", () => {
+  const offered: [Partial<RowsInput>, boolean][] = [
+    [{ keySaved: false }, true],
+    [{ keySaved: undefined, keyError: "Could not ask the daemon whether a key is saved." }, true],
+    [{ keySaved: false, keyError: "the saved key file is damaged." }, true],
+    [{}, false],
+    [{ keySaved: undefined }, false],
+    // Reload would drop edits or a typed key, or the result of what is running.
+    [{ keySaved: false, dirty: true }, false],
+    [{ keySaved: false, typedKey: "k" }, false],
+    [{ keySaved: false, testing: true }, false],
+    [{ keySaved: false, savingKey: true }, false],
+    // No key belongs to an unsaved or invalid URL.
+    [{ keySaved: false, saved: { ...saved, url: "" }, next: { ...saved, url: "" }, savedUrlOk: false }, false],
+    [{ stale: true }, true],
+  ];
+  for (const [patch, offer] of offered) assert.equal(keyAndTestRows({ ...ready, ...patch }).offerReload, offer, JSON.stringify(patch));
+  // After Reload the check sees the key another app saved, and Send test can run.
+  assert.equal(keyAndTestRows({ ...ready, keySaved: false }).canTest, false);
+  assert.equal(keyAndTestRows({ ...ready, keySaved: true }).canTest, true);
+});
+
+test("a Send test whose daemon answer is lost is unconfirmed, not undelivered", async () => {
+  const lost = await testOutcome(Promise.reject(new Error("socket closed")));
+  assert.match(lost.message, /^Unconfirmed: /);
+  assert.equal(lost.status, undefined);
+  const answered = { message: "Not delivered: 1 try failed (HTTP 401). The webhook refused test gb-1.", status: 401 };
+  assert.deepEqual(await testOutcome(Promise.resolve(answered)), answered);
 });

@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { defineAgentTool } from "@getpaseo/plugin/server";
 import { z } from "zod";
 import { protocolVersion } from "../shared/routine.ts";
-import { type BridgeSettings, headerNameProblem, urlProblem } from "../shared/settings.ts";
+import { type BridgeSettings, headerNameProblem, keyProblem, urlProblem } from "../shared/settings.ts";
 import { DeliveryError, SendError, type SettingsWithKey, headersFor, postWebhook, reasonOf, type Webhook } from "./send.ts";
 
 export const prefix = "grokbot-bridge";
@@ -26,6 +26,13 @@ export function newId(now = new Date()): string {
   return `gb-${stamp}-${randomBytes(6).toString("hex")}`;
 }
 
+// Why a stored key cannot be sent, null when it can. A key restored or written by hand may break the
+// rule Save key applies; fetch would fail on every try.
+export function storedKeyProblem(key: string): string | null {
+  const problem = keyProblem(key);
+  return problem && `the saved key cannot be sent (${problem}); save the key again in ${settingsPath}`;
+}
+
 // The webhook to post to, with its headers, or a SendError saying why the bridge cannot send.
 // Agents get the tool only while this passes; a send counts toward the rate limit only after it.
 export function webhookOf(settings: SettingsWithKey): Webhook {
@@ -36,6 +43,8 @@ export function webhookOf(settings: SettingsWithKey): Webhook {
   // The screen checks this too, but stored settings can come from elsewhere; the key never goes in plain text.
   if (urlProblem(settings.url)) throw new SendError(`the webhook URL is not an https URL; fix it in ${settingsPath}`);
   if (headerNameProblem(settings.authHeader)) throw new SendError(`the Auth header setting is not a header name the plugin can send; fix it in ${settingsPath}`);
+  const keyError = storedKeyProblem(settings.key);
+  if (keyError) throw new SendError(keyError);
   return { url: settings.url, headers: headersFor(settings) };
 }
 
@@ -96,7 +105,7 @@ export function sendTool(role: string | null, bot: BridgeSettings, read: ReadSet
     description:
       `Send one message to ${bot.botName}, an external bot, through ${prefix}. It posts your text and who you are to the bot's webhook, which wakes the bot once it accepts the message. ` +
       `When reply is true, the bot may answer later with a message whose first line is "${prefix} re <id>"; the plugin cannot see whether it does. ` +
-      `Returns the message id, also when the send fails after the webhook was tried.`,
+      `Returns the message id, also when the send fails after the webhook was tried. A call that is cancelled may return no result and no id, even if the message went out; the plugin log keeps the id.`,
     input: z.object({
       text: z.string().min(1).describe(`The message, self-contained: the bot sees nothing else of your session. At most ${bot.textMax} characters.`),
       reply: z.boolean().default(true).describe("Whether you want an answer back in this agent. False when your message itself is the answer or the end of the exchange."),
@@ -135,6 +144,7 @@ export function sendTool(role: string | null, bot: BridgeSettings, read: ReadSet
 // a failed POST, when it got one, so the screen can point at the Auth header on a 401 or 403.
 export async function sendTest(read: ReadSettings): Promise<{ ok: boolean; message: string; status?: number }> {
   const id = newId();
+  let posted = false;
   try {
     const webhook = webhookOf(await read());
     const message: Message = {
@@ -146,10 +156,17 @@ export async function sendTest(read: ReadSettings): Promise<{ ok: boolean; messa
       test: true,
       text: "ping",
     };
+    posted = true;
     const n = await postWebhook(webhook, JSON.stringify(message));
     return { ok: true, message: `Delivered test ${id} (${tries(n)}).` };
   } catch (error) {
-    const message = `Not delivered: ${reasonOf(error)}.`;
+    const reason = reasonOf(error);
+    // As for an agent's send: after a timeout, a 5xx or a network error the routine may have woken.
+    const message = !posted
+      ? `Not delivered: ${reason}.`
+      : refused(error)
+        ? `Not delivered: ${reason}. The webhook refused test ${id}.`
+        : `Unconfirmed: ${reason}. The webhook may still have accepted test ${id}, and the routine may have been woken; check the bot before you test again.`;
     return error instanceof DeliveryError && error.status !== undefined ? { ok: false, message, status: error.status } : { ok: false, message };
   }
 }
