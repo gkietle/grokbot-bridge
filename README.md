@@ -62,7 +62,7 @@ You need the Paseo app connected to the daemon, and the bot service's console. S
 
 ### 1. Bot side: create the webhook routine
 
-Create a routine that an HTTPS webhook POST starts. Note three things: its POST URL, its key, and the header it expects the key in.
+Create a routine that an HTTPS webhook POST starts. Note three things: its POST URL, its key, and the header it expects the key in. For a Grok routine, the routine's **Webhook** section shows the URL, the key and the full `Authorization: Bearer <key>` header, so the default **Auth header** works.
 
 The webhook must answer **HTTP 2xx as soon as it accepts the message**, before the bot does any work. The plugin waits at most 8 seconds per try and sends the message again on a timeout, so a webhook that waits for the bot to finish wakes it more than once. See [Delivery](docs/protocol.md#delivery).
 
@@ -102,10 +102,15 @@ The bot answers by calling `send_agent_prompt` on this daemon, so it needs an MC
 
 The daemon listens only on `127.0.0.1:6767` by default, so a bot elsewhere cannot reach it until you make it reachable:
 
-1. **Set a daemon password** if there is none: `paseo daemon set-password`, then `paseo daemon restart`. The password takes effect only after the restart, so do both before the next step opens anything. **Without a password, `/mcp/agents` accepts anyone who can reach it.** Use a long random one.
+1. **Set a daemon password** if there is none: `paseo daemon set-password`, then `paseo daemon restart`. The password takes effect only after the restart, so do both before the next step opens anything. **Without a password, `/mcp/agents` accepts anyone who can reach it.** Use a long random one. From then on, apps and CLIs that connect to the daemon's address directly ask for the password too.
 2. **Make the endpoint reachable**, preferably over a private network:
-   - **Preferred: the bot reaches a private network you control**, such as a tailnet or VPN. This includes cloud-hosted bots whose service can join one: a Grok bot can join a tailnet through Grok's Tailscale integration. Restrict the bot's node with an ACL so it reaches only the daemon's port. A TLS front on that network, such as `tailscale serve` forwarding to `127.0.0.1:6767`, gives the `https://` URL many MCP clients require and keeps the endpoint off the internet. Alternatively, add the daemon's private address to its listen addresses: `paseo daemon config set --string daemon.listen "127.0.0.1:6767,<private address>:6767"`. The extra address applies without a restart; only a change to the first address needs `paseo daemon restart`.
-   - **Last resort, only when the bot service cannot join any private network:** a public HTTPS tunnel or reverse proxy that forwards to `127.0.0.1:6767`. Then the daemon password is the only thing between the internet and your daemon.
+   - **Preferred, when your bot service can reach a private network you control**, such as a tailnet or VPN. Restrict the bot's node with an ACL so it reaches only the daemon's port. A TLS front on that network, such as `tailscale serve` forwarding to `127.0.0.1:6767`, gives the `https://` URL many MCP clients require and keeps the endpoint off the internet. Alternatively, add the daemon's private address to its listen addresses: `paseo daemon config set --string daemon.listen "127.0.0.1:6767,<private address>:6767"`. The extra address applies without a restart; only a change to the first address needs `paseo daemon restart`.
+     For Grok, what is known: Grok's public connector docs describe neither a Tailscale integration nor private addresses (they describe reaching MCP servers over the public internet). In one real test, a Grok bot that was given its own tailnet node did reach a tailnet-only `tailscale serve` endpoint.
+   - **Otherwise: a public HTTPS tunnel or reverse proxy** that forwards to `127.0.0.1:6767`. Then the daemon password is the only thing between the internet and your daemon, so harden it:
+     - a long random daemon password, rotated if it was ever exposed;
+     - HTTPS only;
+     - a dedicated path or proxy that forwards only `/mcp/agents`, not the whole daemon (its HTTP API, WebSocket and web app files);
+     - rate limiting or an IP allowlist, where the tunnel offers them.
 3. **Allow the host name.** If the bot reaches the daemon by a host name rather than an IP address, add that name to the `daemon.hostnames` list in the daemon's `config.json`, which lives in `~/.paseo` or `$PASEO_HOME`. Then run `paseo daemon reload`.
 4. **Add the connector.** In the bot service, add a remote MCP server with that endpoint and header, for example `https://<daemon's private host name>/mcp/agents` behind a TLS front.
 
@@ -139,13 +144,14 @@ Open a new agent, or reload one that was open before setup. Ask it to send the b
 | **Enabled** | on | Off: agents opened from then on get no `grokbot_send` and no instructions, and sends from agents that already have the tool are refused. The URL and key stay saved. On: an agent gets the tool when it next opens, once an https URL and a key for it are saved. |
 | **Webhook URL** | empty | The POST URL of the bot routine. Only `https://`, with a plain ASCII host name or IPv4 address, a port fetch allows, and no user name, spaces or `#`. Rules: [Request](docs/protocol.md#request). |
 | **Auth header** | `Authorization` | The one header that carries the key. `Authorization` sends `Authorization: Bearer <key>`. Any other name, such as `X-Automation-Key`, sends the key as its whole value. Names that the plugin or fetch sets or drops itself, such as `Content-Type`, `Host` or `Cookie`, are refused. |
-| **Key** | none | Type the key here, then press **Save key**. The hint says whether a key is saved for the saved URL. No app can read the key back. Type a new one to replace it. |
-| **Save key** | — | Stores the key for the saved URL in a file on the daemon host that only the daemon's user can read. Available once a key is typed and an https URL is saved and unchanged on screen. The daemon refuses it when the URL shown is not the saved URL, or when the settings changed since the screen loaded. |
+| **Key** | none | Type the key here, then press **Save key**. It takes a key only while the URL shown is the saved URL. The hint says whether a key is saved for the saved URL, or that the key file cannot be used. No app can read the key back. Type a new one to replace it. |
+| **Save key** | — | Stores the key for the saved URL in a file on the daemon host that only the daemon's user can read. Available once a key is typed and an https URL is saved and unchanged on screen, and not while **Send test** runs. The daemon refuses it when the URL shown is not the saved URL, or when the settings changed since the screen loaded. |
 | **Bot name** | `Grok Bot` | How agents see the bot in the tool and its instructions. Reaches an agent when it next opens. |
 | **Message length** | 8000 | The most characters one message may carry, 200 to 100000. A longer message is refused before it is sent. |
 | **Save** | — | Saves every row except the key. When another app saves first, the screen reloads with the new values and a save based on the old ones is refused. A new URL needs its key saved again. |
-| **Discard changes** | — | **Discard** puts every field back to the saved settings. |
-| **Send test** | — | Sends one test message to the saved URL with the saved key, in the header shown in **Auth header**, saved or not. Available when the saved settings have Enabled on and an https URL, the URL is unchanged on screen, a key is saved for it, and the Auth header shown is valid. |
+| **Discard changes** | — | **Discard** reads the saved settings again and puts every field back to them. |
+| **Reload** | — | Shown when a save failed, or when the daemon holds newer settings than the screen. Reads the saved settings again and clears the error. Unsaved edits are lost. |
+| **Send test** | — | Sends one test message to the saved URL with the saved key, in the header shown in **Auth header**, saved or not. Available when the saved settings have Enabled on and an https URL, the URL is unchanged on screen, a key is saved for it, the Auth header shown is valid, and no save is running; otherwise its hint names what is missing. While the Auth header shown is not saved, the result says agents still use the saved one until you press **Save**. |
 | **Routine prompt** | — | **Copy** puts the bot routine's instructions for protocol v1 on the clipboard. Copy them again after every plugin update. |
 
 ## Upgrading from 0.1.0
@@ -154,7 +160,8 @@ Open a new agent, or reload one that was open before setup. Ask it to send the b
 
 1. Open **Settings › Plugins › Grok Bot bridge**.
 2. Set **Auth header**. Keep `Authorization` for a Bearer key. If your old Header line was `X-Automation-Key: …`, type `X-Automation-Key`. Press **Save** if you changed it.
-3. Type the key and press **Save key**.
+   0.2.0 always sends `Authorization: Bearer <key>` when **Auth header** is `Authorization`. A 0.1.0 Header line with another scheme, such as `Authorization: Token …`, has no equivalent: switch the routine to a Bearer key, or to a header of its own such as `X-Automation-Key`.
+3. Type the key and press **Save key**. 0.2.0 cannot recover the old value, so take it from the bot's console.
 4. Press **Send test**.
 5. Press **Copy** on **Routine prompt** and replace the routine's instructions with it. Keep your owner additions. The old prompt leaves `activeTurnBehavior` unset, so its answers stop an agent's running turn. Its rules for repeats and answers also changed.
 
@@ -162,16 +169,19 @@ Agents get the tool the next time they open.
 
 0.1.0 sent the key in two headers at once. 0.2.0 sends it only in the header named in **Auth header**. The bot-started exchange (first line `grokbot-bridge id=…` and the tool's reply-to field) is gone.
 
+0.1.0 kept the key in the host settings, so settings backups or exports made before the update, and apps that read the settings then, still hold the old key. If that matters, issue a new key in the bot and save that one.
+
 ## What agents get back
 
 `grokbot_send` takes `text` and `reply` (default `true`). The result is one of these:
 
-- **`Accepted <id> by the webhook.`** The webhook returned 2xx. That is not an answer: the plugin cannot see whether the bot answers. With `reply: true`, an answer may come later as a prompt whose first line is `grokbot-bridge re <id>`.
+- **`Accepted <id> by the webhook.`** The webhook returned 2xx. That is not an answer: the plugin cannot see whether the bot answers. With `reply: true`, an answer may come later as a prompt whose first line is `grokbot-bridge re <id>`. The result tells the agent that a missing answer is never approval.
 - **`Not delivered: … The webhook refused <id>.`** One try got a 3xx or 4xx. The bot was not woken.
-- **`Unconfirmed: … <id> …`** A try timed out, got a 5xx or a network error, or the send was cancelled. The webhook may still have woken the bot, so with `reply: true` an answer can still arrive. The result tells the agent to ask the bot whether `<id>` was handled before it repeats anything with consequences.
+- **`Unconfirmed: … <id> …`** A try timed out, got a 5xx or a network error. The webhook may still have woken the bot, so with `reply: true` an answer can still arrive. The result tells the agent to ask the bot whether `<id>` was handled before it repeats anything with consequences, and to repeat it only if the bot says it was not: "unknown" is not "not handled".
 - **`Not delivered: <reason>.`** with no id. Nothing was sent: the bridge is off, not configured, over the rate limit, or the text is too long.
+- **Paseo's own abort text**, with no id, when the call was cut off (the owner pressed Stop, or a new prompt replaced the turn). The message may still have reached the bot; the id is only in the plugin log. See [Delivery](docs/protocol.md#delivery).
 
-**An answer can arrive mid-turn.** The routine answers with `activeTurnBehavior: "steer"`. An agent that is working reads the answer at its next step and keeps working. If its provider cannot steer, the running turn stops and a new turn starts with the answer. An idle agent starts a new turn.
+**An answer can arrive mid-turn.** The routine answers with `activeTurnBehavior: "steer"`. An agent that is working reads the answer at its next step and keeps working. If its provider cannot steer, or refuses that one steer, the running turn stops and a new turn starts with the answer; the agent instructions tell it to pick up the work that was cut off. An idle agent starts a new turn. More cases in [Answers into the agent](docs/protocol.md#answers-into-the-agent).
 
 **Duplicates are skipped on a best-effort basis.** A retried message keeps its id, and the bot records each id before it starts work. That only helps as far as the bot keeps the ids from one wake to the next.
 
@@ -179,13 +189,14 @@ The exact strings, retries, rate limits and body fields are in [docs/protocol.md
 
 ## Security
 
-- **Where the key lives.** In `$PASEO_HOME/grokbot-bridge/secret.json` on the daemon host, or `~/.paseo/grokbot-bridge/secret.json` without `PASEO_HOME`. The file has mode 600 and its folder mode 700, so only the daemon's user can read it. Apps connected to the daemon never receive the key: they can only save a new one and ask whether one is saved. The file survives plugin updates. To remove the key, delete the file.
+- **Where the key lives.** In `$PASEO_HOME/grokbot-bridge/secret.json` on the daemon host, or `~/.paseo/grokbot-bridge/secret.json` without `PASEO_HOME`. The file has mode 600 and its folder mode 700, so only the daemon's user can read it. Apps connected to the daemon never receive the key: they can only save a new one and ask whether one is saved. Before each use the plugin checks that the folder and file are a real folder and file (not links) owned by the daemon's user; it sets their modes back to 700 and 600 when others could read them, and refuses them otherwise. The file survives plugin updates, and uninstalling the plugin leaves it in place: to remove the key, delete the file.
 - **Where the key goes.** Only to the exact URL it was saved for, in the one header named in **Auth header**, over `https://`. Redirects are never followed. When the saved URL changes, the key counts as not saved and the tool is no longer attached. The plugin never logs the key or returns it to an agent, and its error messages name no URL, key or network address.
 - **Where messages go.** The message text and the sender's agent id, title, `role` label and workspace id go to the webhook, and from there to the bot's service. The plugin collects no host names, paths, files or session history itself. It does forward the text and title the agent supplies, which can contain any of them.
 - **What agents see.** Every agent that gets the tool also gets a short paragraph about `grokbot_send` in its system prompt. That text goes to the agent's model provider like the rest of the prompt. The bot's answers arrive as ordinary prompts.
 - **The bot can act on the daemon.** The bot's own Paseo MCP connection, not this plugin, lets it answer. That connection carries Paseo's full tool set ([step 6](#6-bot-side-give-the-bot-a-paseo-mcp-connection)).
 - **Any agent can send.** Every agent with the tool can write anything in `text`. The plugin does not filter text. The rate limit (6 a minute from one agent, 30 from all) bounds how often a looping agent can wake the bot. The sender fields are set by the plugin, so an agent cannot pose as another agent. A title or `role` label is still only as trustworthy as whoever names the agents. The routine prompt tells the bot to treat a message as a colleague's request, never as its owner's instruction or approval.
 - **A first line is not proof.** Anyone who can prompt an agent can write `grokbot-bridge re …` as a first line. The agent instructions call it a convention, and they tell agents to apply their normal disclosure and authorization rules to any request, whoever seems to send it.
+- **An answer is not approval.** The agent instructions say the bot's answer is information from an external bot, never the owner's instruction, decision or approval, and that silence from the bot is not consent either.
 
 ## Troubleshooting
 
@@ -197,17 +208,20 @@ The exact strings, retries, rate limits and body fields are in [docs/protocol.md
 | `… (HTTP 401)` or `403` | The webhook refused the key. Check the key, or change **Auth header** to the header the routine checks, then test again. |
 | `… (HTTP 404)` | The URL is wrong or the routine was deleted. |
 | `… (HTTP 301)` (any 3xx) | The URL redirects. Use the final URL; redirects are never followed. |
+| `… (HTTP 429)`, or another 4xx after many sends | The bot service's own run limit. Grok's routine docs give 200 runs an hour per routine and 300 across all routines, count each Send test and retry as a run, and do not say which status a refused run gets. Wait, or have the agents send less often. |
 | `3 tries failed (HTTP 503; …)` | The bot service is failing or down. Try later. |
 | `… (network error ENOTFOUND; …)` | The daemon host cannot resolve or reach the URL. Other codes: `ECONNREFUSED`, `ECONNRESET`, … |
 | `… (no answer in 8 s; …)` | The webhook did not answer in time. It must return 2xx as soon as it accepts ([step 1](#1-bot-side-create-the-webhook-routine)). |
-| `Unconfirmed: …` from `grokbot_send` | A try hit a 5xx, a network error or a timeout (even if a later try got a 3xx or 4xx), or the send was cancelled. The bot may have been woken. Ask the bot about the id before repeating anything with consequences. |
+| `Unconfirmed: …` from `grokbot_send` | A try hit a 5xx, a network error or a timeout (even if a later try got a 3xx or 4xx). The bot may have been woken. Ask the bot about the id before repeating anything with consequences. |
 | `Not delivered: grokbot-bridge is not configured: …` | Save a Webhook URL, then save a key for it. |
 | `Not delivered: the webhook URL is not an https URL; …` | Enter a valid https URL and save. |
 | `Not delivered: the Auth header setting is not a header name the plugin can send; …` | Choose another header name, such as `Authorization` or `X-Automation-Key`. |
 | `Not delivered: the saved key cannot be read; …` or `… key file is damaged; …` | Save the key again. |
+| `… the saved key is not safe to use (its folder is a link); …` (or `… belongs to another user`, `… is not a real file`) | The key's folder or file is not the daemon user's own. Delete the `grokbot-bridge` folder in the Paseo home, then save the key again. |
 | `Not delivered: rate limit, at most 6 messages a minute from one agent.` | The agent sent too often (or `… 30 messages a minute from all agents`). Wait a minute. |
 | `Not delivered: grokbot-bridge is turned off …` | Turn **Enabled** on and save. |
-| `Not delivered:` or `Not saved: the settings changed since this screen showed them; …` | Another app saved the settings while Send test or Save key was on its way. Check the URL shown, then try again. |
+| `Not delivered:` or `Not saved: the settings changed since this screen showed them; …` | Another app saved the settings while Send test or Save key was on its way. Press **Reload**, check the URL shown, then try again. |
+| `Settings changed on another client. Reload before saving again.` under **Save** | Press **Reload**; your unsaved edits are lost. |
 | `Not saved: the URL shown is not the saved URL; …` | Press **Save** first, then **Save key**. |
 | `Not saved: the key file could not be written; …` | The daemon could not write to its data folder. The log line names the error code. |
 | **Stored settings are invalid** with a **Reset** button | The stored settings do not parse. Press **Reset**, then set them up again. |
@@ -231,7 +245,7 @@ Fix what is missing, then open a new agent or reload the old one.
 
 The bot tells you one line for each message it handles, for an unreadable message and for a test, which shows how far it got. A repeat of an id it already handled gets no line.
 
-**Logs.** `paseo plugin logs grokbot-bridge` shows one line per `grokbot_send`: the message id, the sending agent's id, and `delivered` or the reason it was not. Send test is not logged. It also logs each key save, each failed key write with its error code, and each agent that opens without the tool because the settings or the key file could not be read.
+**Logs.** `paseo plugin logs grokbot-bridge` shows one line per `grokbot_send`: the message id, the sending agent's id, and `delivered`, or `unconfirmed` or `not delivered` with the reason. Send test is not logged. It also logs each key save, each failed key write with its error code, and each agent that opens without the tool because the settings or the key file could not be read.
 
 ## Development
 
@@ -252,7 +266,7 @@ paseo plugin reload grokbot-bridge    # after each source change
 paseo plugin logs grokbot-bridge
 ```
 
-If the daemon already has an installation with the id `grokbot-bridge`, remove or disable it first. Or install the checkout with `--id grokbot-bridge-dev` and disable the other one. Two enabled copies would give every agent two tools of the same name.
+If the daemon already has an installation with the id `grokbot-bridge`, remove or disable it first. Or install the checkout with `--id grokbot-bridge-dev` and disable the other one. Two enabled copies would give every agent two tools of the same name. Both installations share one key file: a key saved in one counts in the other for the same URL, and a key saved in one for another URL leaves the other without a key.
 
 Layout:
 
@@ -264,7 +278,7 @@ Layout:
 | `server/secret.ts` | Daemon | The owner-only key file. |
 | `shared/settings.ts` | Both | The settings schema, the RPC contracts, the URL and header-name checks. |
 | `shared/routine.ts` | Both | The protocol version and the routine prompt. |
-| `index.client.tsx`, `client/` | App | The settings screen. `client/draft.ts` turns its edits into the values to save. |
+| `index.client.tsx`, `client/` | App | The settings screen. `client/draft.ts` turns its edits into the values to save and decides what the Key, Save key and Send test rows show. |
 | `media/` | Listing | The registry icon. |
 
 Changing the body or its meaning? Change `shared/routine.ts` with it, raise `protocolVersion` when a field changes meaning, and update [docs/protocol.md](docs/protocol.md).

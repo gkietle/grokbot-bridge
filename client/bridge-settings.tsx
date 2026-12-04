@@ -10,24 +10,40 @@ import {
   SettingsSection,
   SettingsSwitch,
 } from "@getpaseo/plugin/client/ui";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { protocolVersion, routineTemplate } from "../shared/routine";
 import { type BridgeSettings, bridgeSettings, headerNameProblem, keyStatusRpc, setKeyRpc, testRpc, urlProblem } from "../shared/settings";
-import { draftValues, type Edits } from "./draft";
+import { draftValues, type Edits, keyAndTestRows } from "./draft";
 
 export function BridgeSettingsScreen() {
   const settings = useSettings(bridgeSettings);
-  // Discard bumps it to remount the form with the saved values.
+  // Discard and Reload bump it to remount the form with the saved values.
   const [generation, setGeneration] = useState(0);
+  // Reads the settings again: a missed change, a save conflict or a stale revision never leaves the
+  // screen stuck. It also clears a save error.
+  const reload = () => {
+    void settings.reload();
+    setGeneration((current) => current + 1);
+  };
+  const reloadAction = <SettingsAction label="Reload" hint="Reads the saved settings again. Unsaved edits are lost." actionLabel="Reload" onPress={reload} />;
 
   if (settings.status === "loading") return <Loading />;
-  if (settings.status === "error") return <SettingsRow label="Grok Bot bridge settings" error={settings.error} />;
+  if (settings.status === "error")
+    return (
+      <SettingsSection title="Grok Bot bridge">
+        <SettingsCard>
+          <SettingsRow label="Grok Bot bridge settings" error={settings.error} />
+          {reloadAction}
+        </SettingsCard>
+      </SettingsSection>
+    );
   if (settings.status === "invalid")
     return (
       <SettingsSection title="Grok Bot bridge">
         <SettingsCard>
           <SettingsRow label="Stored settings are invalid" error={settings.error} />
-          <SettingsAction label="Reset" hint="Clears every setting." actionLabel="Reset" onPress={() => void settings.reset()} />
+          <SettingsAction label="Reset" hint="Clears every setting." actionLabel="Reset" error={settings.saveError} disabled={settings.saving} onPress={() => void settings.reset()} />
+          {reloadAction}
         </SettingsCard>
       </SettingsSection>
     );
@@ -42,7 +58,8 @@ export function BridgeSettingsScreen() {
       saving={settings.saving}
       saveError={settings.saveError}
       save={(values, revision) => settings.save(values, revision)}
-      onDiscard={() => setGeneration((current) => current + 1)}
+      reload={reload}
+      reloadAction={reloadAction}
     />
   );
 }
@@ -53,10 +70,11 @@ type FormProps = {
   saving: boolean;
   saveError: string | null;
   save(values: BridgeSettings, revision: string): Promise<boolean>;
-  onDiscard(): void;
+  reload(): void;
+  reloadAction: ReactNode;
 };
 
-function BridgeForm({ saved, revision, saving, saveError, save, onDiscard }: FormProps) {
+function BridgeForm({ saved, revision, saving, saveError, save, reload, reloadAction }: FormProps) {
   const runTest = useRpc(testRpc);
   const storeKey = useRpc(setKeyRpc);
   const keyStatus = useRpc(keyStatusRpc);
@@ -65,23 +83,40 @@ function BridgeForm({ saved, revision, saving, saveError, save, onDiscard }: For
   const [key, setKey] = useState("");
   // Whether a key is stored for the saved URL; undefined until the daemon says.
   const [keySaved, setKeySaved] = useState<boolean>();
+  // Why the daemon could not say whether a key is saved.
+  const [keyError, setKeyError] = useState<string | null>(null);
+  // The result of the last Save key.
   const [keyNote, setKeyNote] = useState<string | null>(null);
   const [savingKey, setSavingKey] = useState(false);
-  const [test, setTest] = useState<string | null>(null);
+  const [test, setTest] = useState<{ message: string; status?: number } | null>(null);
   const [testing, setTesting] = useState(false);
+  // The daemon holds newer settings than this form shows: only Reload helps.
+  const [stale, setStale] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
 
   const checkKey = () =>
     keyStatus({}).then(
       (status) => {
-        if (status.revision === revision) setKeySaved(status.saved);
+        if (status.revision !== revision) {
+          setStale(true);
+          setKeyError("The settings changed on the daemon; press Reload.");
+          return;
+        }
+        setKeySaved(status.saved);
+        setKeyError(status.error ? `${status.error}.` : null);
       },
-      () => setKeyNote("Could not ask the daemon whether a key is saved."),
+      () => setKeyError("Could not ask the daemon whether a key is saved."),
     );
   useEffect(() => void checkKey(), []);
 
   const edit = (patch: Edits) => {
     setEdits((current) => ({ ...current, ...patch }));
+    // A key belongs to the saved URL: a typed key is cleared in view, never dropped unseen by a Save.
+    if (patch.url !== undefined && key) {
+      keyInput.current?.replaceText("");
+      setKey("");
+      setKeyNote("The typed key was cleared: a key is stored for the saved URL. Save the new URL, then type its key.");
+    }
     // A test result describes the fields as they were.
     setTest(null);
   };
@@ -90,9 +125,19 @@ function BridgeForm({ saved, revision, saving, saveError, save, onDiscard }: For
   const headerError = headerNameProblem(next.authHeader);
   const lengthError = !Number.isInteger(next.textMax) || next.textMax < 200 || next.textMax > 100_000 ? "A whole number from 200 to 100000." : null;
   const dirty = (Object.keys(next) as (keyof BridgeSettings)[]).some((name) => next[name] !== saved[name]);
-  const urlUnchanged = next.url === saved.url;
-  const savedUrlOk = !!saved.url && !urlProblem(saved.url);
-  const canTest = saved.enabled && savedUrlOk && keySaved === true && urlUnchanged && !headerError;
+  const rows = keyAndTestRows({
+    saved,
+    next,
+    savedUrlOk: !!saved.url && !urlProblem(saved.url),
+    headerOk: !headerError,
+    keySaved,
+    keyError,
+    typedKey: key,
+    saving,
+    savingKey,
+    testing,
+    test,
+  });
 
   return (
     <SettingsSection title="Grok Bot bridge">
@@ -125,20 +170,10 @@ function BridgeForm({ saved, revision, saving, saveError, save, onDiscard }: For
           onChangeText={(authHeader) => edit({ authHeader })}
         />
         <SettingsInput
-          disabled={saving || savingKey}
+          disabled={rows.keyDisabled}
           label="Key"
-          hint={
-            !savedUrlOk
-              ? "Save an https webhook URL first. A key is stored for that URL only."
-              : !urlUnchanged
-                ? "Save the new URL first. A key is stored for one URL; a new URL needs its key again."
-                : keySaved === true
-                  ? "A key is saved for this URL. No app can read it back; type a new one to replace it."
-                  : keySaved === false
-                    ? "No key is saved for this URL."
-                    : (keyNote ?? "Checking for a saved key…")
-          }
-          placeholder={keySaved ? "••••••••" : "key"}
+          hint={rows.keyHint}
+          placeholder={rows.keyPlaceholder}
           secureTextEntry
           ref={keyInput}
           onChangeText={setKey}
@@ -147,16 +182,19 @@ function BridgeForm({ saved, revision, saving, saveError, save, onDiscard }: For
           label="Save key"
           hint={keyNote ?? "Stores the key for the saved URL on the daemon host, in a file only the daemon's user can read."}
           actionLabel={savingKey ? "Saving…" : "Save key"}
-          disabled={!key.trim() || !urlUnchanged || !savedUrlOk || savingKey || saving}
+          disabled={!rows.canSaveKey}
           onPress={() => {
             setSavingKey(true);
             storeKey({ revision, url: saved.url, key })
               .then(
                 (result) => {
                   setKeyNote(result.message);
+                  if (result.stale) setStale(true);
                   if (!result.ok) return;
                   keyInput.current?.replaceText("");
                   setKey("");
+                  // A test result describes the key it used.
+                  setTest(null);
                   void checkKey();
                 },
                 () => setKeyNote("Not saved: the daemon did not answer."),
@@ -183,9 +221,14 @@ function BridgeForm({ saved, revision, saving, saveError, save, onDiscard }: For
         />
         <SettingsAction
           label="Save"
-          hint={saveError ?? "Applies to the next send. A new bot name reaches an agent when it next opens. A new URL needs its key saved again."}
+          hint={
+            rows.saveHeldByKey && dirty
+              ? "Press Save key first, or clear Key: Save reloads the form, which would drop the typed key."
+              : "Applies to the next send. A new bot name reaches an agent when it next opens. A new URL needs its key saved again."
+          }
+          error={saveError}
           actionLabel={saving ? "Saving…" : "Save"}
-          disabled={!dirty || !!urlError || !!headerError || !!lengthError || saving}
+          disabled={!dirty || !!urlError || !!headerError || !!lengthError || saving || rows.saveHeldByKey}
           onPress={() => void save(next, revision)}
         />
         <SettingsAction
@@ -193,29 +236,23 @@ function BridgeForm({ saved, revision, saving, saveError, save, onDiscard }: For
           hint="Puts every field back to the saved settings."
           actionLabel="Discard"
           disabled={!dirty || saving}
-          onPress={onDiscard}
+          onPress={reload}
         />
+        {(saveError || stale) && reloadAction}
         <SettingsAction
           label="Send test"
-          hint={
-            test ??
-            (canTest
-              ? `Sends one test message to the saved URL with the key in the ${next.authHeader} header, as shown above, saved or not.`
-              : "Save with Enabled on and an https URL, then save a key for it.")
-          }
+          hint={rows.testHint}
           actionLabel={testing ? "Sending…" : "Send test"}
-          disabled={!canTest || testing}
+          disabled={!rows.canTest}
           onPress={() => {
             setTesting(true);
             runTest({ revision, authHeader: next.authHeader })
               .then(
-                (result) =>
-                  setTest(
-                    !result.ok && /HTTP 40[13]\b/.test(result.message)
-                      ? `${result.message} If the routine checks another header, change Auth header and test again.`
-                      : result.message,
-                  ),
-                () => setTest("Not delivered: the daemon did not answer."),
+                (result) => {
+                  if (result.stale) setStale(true);
+                  setTest({ message: result.message, status: result.status });
+                },
+                () => setTest({ message: "Not delivered: the daemon did not answer." }),
               )
               .finally(() => setTesting(false));
           }}
