@@ -120,6 +120,22 @@ test("text that is not a supervisor id does not save a ping", () => {
   assert.equal(holdOf(event({ type: "ping", say: "see (s20261208-1)." })), null);
 });
 
+test("a ping whose supervisor id follows a JSON escape posts", () => {
+  const raw = (say: string) => `{"v":1,"id":"o/r#1/e1","type":"ping","say":"${say}"}`;
+  for (const say of ["re:\\ns20261208-13", "re:\\ts20261208-13", "re:\\u0020s20261208-13", "re:\\rs20261208-13", "re:\\bs20261208-13", "re:\\fs20261208-13", "re:\\u000as20261208-13"]) {
+    assert.equal(holdOf(raw(say)), null, say);
+  }
+  assert.equal(holdOf(event({ type: "ping", say: "re:\ns20261208-13" })), null);
+  assert.equal(holdOf(event({ type: "ping", say: "re:\ts20261208-13" })), null);
+  assert.equal(holdOf(event({ type: "ping", say: "re: s20261208-13" })), null);
+  assert.equal(holdOf(event({ type: "ping", note: { list: ["x", "\ns20261208-13"] } })), null);
+  assert.notEqual(holdOf(raw("re:\\ns20261208-13x")), null);
+});
+
+test("a held report with a supervisor id after an escape stays held", () => {
+  assert.equal(holdOf(event({ type: "report", state: "opened", say: "re:\ns20261208-13" }))?.state, "opened");
+});
+
 const failOpen: [string, string][] = [
   ["not JSON", "hello, are you there?"],
   ["a JSON string", JSON.stringify("ping")],

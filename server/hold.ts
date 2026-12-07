@@ -16,6 +16,15 @@ const heldTypes = new Set(["ping"]);
 // A message id the supervisor wrote, such as s20261208-13.
 const supervisorId = /(?<![\w-])s\d{8}-\d+(?![\w-])/;
 
+// Whether any string value in the parsed event names a supervisor message id. The match runs on the
+// decoded strings, so an id after an escape such as \n or \u0020 is found.
+function namesSupervisorId(value: unknown): boolean {
+  if (typeof value === "string") return supervisorId.test(value);
+  if (Array.isArray(value)) return value.some(namesSupervisorId);
+  if (typeof value === "object" && value !== null) return Object.values(value).some(namesSupervisorId);
+  return false;
+}
+
 export type Held = { eventId: string; type: string; state?: string };
 
 // The event to hold, or null to post. Never throws on bad input: anything that is not a version 1
@@ -33,7 +42,7 @@ export function holdOf(text: string): Held | null {
   const eventId = typeof id === "string" ? id : "";
   if (heldTypes.has(type)) {
     // A ping that names a message of the supervisor may be the answer to it: post it.
-    if (supervisorId.test(text)) return null;
+    if (namesSupervisorId(event)) return null;
     // The state of a ping is the agent's text: name it only when it is one the table knows.
     return { eventId, type, ...(typeof state === "string" && knownStates.has(state) ? { state } : {}) };
   }
