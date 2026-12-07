@@ -107,6 +107,12 @@ test("a held report that names a supervisor message id stays held", async (t) =>
   assert.equal(text, "Held locally, not posted (type=report, state=opened)");
 });
 
+test("a ping's own text in state is never named in the result or the log", () => {
+  const held = holdOf(event({ type: "ping", state: "x\nforged line" }));
+  assert.deepEqual(held && { type: held.type, state: held.state }, { type: "ping", state: undefined });
+  assert.equal(holdOf(event({ type: "ping", state: "done" }))?.state, "done");
+});
+
 test("text that is not a supervisor id does not save a ping", () => {
   for (const say of ["s2026120-13", "ps20261208-13", "s20261208-", "s20261208-13x", "S20261208-13"]) {
     assert.notEqual(holdOf(event({ type: "ping", say })), null, say);

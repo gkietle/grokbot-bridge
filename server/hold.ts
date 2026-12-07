@@ -10,6 +10,7 @@ export const tableSource = "the event table in playbooks/supervisor.md of the te
 const posted = new Set(["decision", "reply", "applied"]);
 const postedReportStates = new Set(["done", "failed", "blocked", "pr_ready"]);
 const heldReportStates = new Set(["opened", "handover"]);
+const knownStates = new Set([...postedReportStates, ...heldReportStates]);
 const heldTypes = new Set(["ping"]);
 
 // A message id the supervisor wrote, such as s20261208-13.
@@ -33,7 +34,8 @@ export function holdOf(text: string): Held | null {
   if (heldTypes.has(type)) {
     // A ping that names a message of the supervisor may be the answer to it: post it.
     if (supervisorId.test(text)) return null;
-    return { eventId, type, ...(typeof state === "string" ? { state } : {}) };
+    // The state of a ping is the agent's text: name it only when it is one the table knows.
+    return { eventId, type, ...(typeof state === "string" && knownStates.has(state) ? { state } : {}) };
   }
   if (type === "report" && typeof state === "string") {
     if (heldReportStates.has(state)) return { eventId, type, state };
