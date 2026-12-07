@@ -193,6 +193,7 @@ Agents get the tool the next time they open.
 
 `grokbot_send` takes `text` and `reply` (default `true`). The result is one of these:
 
+- **`Held locally, not posted (type=<type>)`**, or `(type=<type>, state=<state>)` when the event has a state. The text was an event the bridge keeps back. Nothing was sent and the bot was not woken. See [Events the bridge holds](#events-the-bridge-holds).
 - **`Accepted <id> by the webhook.`** The webhook returned 2xx. That is not an answer: the plugin cannot see whether the bot answers. With `reply: true`, an answer may come later as a prompt whose first line is `grokbot-bridge re <id>`. The result tells the agent that a missing answer is never approval.
 - **`Not delivered: … The webhook refused <id>.`** One try got a 3xx or 4xx. The bot was not woken.
 - **`Unconfirmed: … <id> …`** A try timed out, got a 5xx or a network error. The webhook may still have woken the bot, so with `reply: true` an answer can still arrive. The result tells the agent to ask the bot whether `<id>` was handled before it repeats anything with consequences, and to repeat it only if the bot says it was not: "unknown" is not "not handled".
@@ -204,6 +205,23 @@ Agents get the tool the next time they open.
 **Duplicates are skipped on a best-effort basis.** A retried message keeps its id, and the bot records each id before it starts work. That only helps as far as the bot keeps the ids from one wake to the next.
 
 The exact strings, retries, rate limits and body fields are in [docs/protocol.md](docs/protocol.md).
+
+## Events the bridge holds
+
+Every text is posted as is, with one exception. When the text is a JSON event of version 1 with a `type`, and a `state` on a report, the bridge posts or holds it by this table:
+
+| `type`                       | `state`                          | Result |
+| ---------------------------- | -------------------------------- | ------ |
+| `decision`, `reply`, `applied` | any                            | posted |
+| `report`                     | `done`, `failed`, `blocked`, `pr_ready` | posted |
+| `report`                     | `opened`, `handover`             | held   |
+| `ping`                       | any                              | held   |
+
+A held event is not posted and costs nothing against the rate limit. The tool returns `Held locally, not posted (type=report, state=opened)`, and the plugin log gets one line with the event's id, type and state, next to the `delivered` lines. The `reply` flag does not change the class.
+
+Everything else is posted: a text that is not JSON or not an event, an event with a `v` other than 1, a type or state the table does not name, and the **Send test** message. If classifying or logging a held event fails, the event is posted. A `ping` whose text names a supervisor message id (`s<YYYYMMDD>-<n>`, for example `s20261208-13`) is posted too; a held `report` that names one stays held.
+
+The table is a copy kept in [`server/hold.ts`](server/hold.ts), because the plugin cannot read the playbook it comes from while it runs. Change the table and its test together.
 
 ## Security
 
