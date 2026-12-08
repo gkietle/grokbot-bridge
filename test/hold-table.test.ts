@@ -28,27 +28,42 @@ const copies = [
   },
 ];
 
-// The rows of the one table under a heading. A cell that lists several names gives one row per name.
-function markdownRows(path: string, heading: string): Row[] {
-  const section = read(path).split(`\n${heading}\n`)[1]?.split("\n## ")[0];
-  assert.ok(section, `${path} has no "${heading}" section`);
-  const [header, rule, ...body] = section
-    .split("\n")
-    .filter((l) => l.startsWith("|"))
-    .map((l) => l.split("|").slice(1, -1).map((cell) => cell.trim()));
-  assert.deepEqual(header, ["`type`", "`state`", "Result"], `${path} table header`);
-  assert.ok(rule?.every((cell) => /^-+$/.test(cell)), `${path} table rule`);
+// The cells of a Markdown table row, with or without outer pipes, as GitHub renders it.
+const cells = (row: string) => row.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((cell) => cell.trim());
 
-  const names = (cell: string) =>
+// The rows of the one table under a heading, read from the text of a file. The table is the header, the
+// rule and every line after them up to the first blank line: GitHub renders each of those as a row. A row
+// this cannot read fails with the file and line. A cell that lists several names gives one row per name.
+function markdownRows(path: string, heading: string, text = read(path)): Row[] {
+  const lines = text.split("\n");
+  const start = lines.indexOf(heading);
+  assert.ok(start >= 0, `${path} has no "${heading}" section`);
+  const first = lines.findIndex((l, i) => i > start && l.includes("|"));
+  assert.ok(first > 0 && !lines.slice(start + 1, first).some((l) => l.startsWith("## ")), `${path} has no table under "${heading}"`);
+  let end = first;
+  while (end < lines.length && lines[end]!.trim() !== "") end++;
+
+  const at = (i: number) => `${path}:${i + 1}`;
+  assert.deepEqual(cells(lines[first]!), ["`type`", "`state`", "Result"], `${at(first)} table header`);
+  assert.ok(
+    cells(lines[first + 1] ?? "").length === 3 && cells(lines[first + 1]!).every((cell) => /^:?-+:?$/.test(cell)),
+    `${at(first + 1)} table rule`,
+  );
+
+  const names = (cell: string, i: number) =>
     cell.split(", ").map((name) => {
       const found = /^`(\w+)`$/.exec(name);
-      assert.ok(found, `${path} table cell: ${cell}`);
+      assert.ok(found, `${at(i)} table cell: ${cell}`);
       return found[1]!;
     });
-  return body.flatMap(([types = "", states = "", result = ""]) => {
-    assert.ok(result === "posted" || result === "held", `${path} table result: ${result}`);
-    return names(types).flatMap((type) =>
-      (states === "any" ? ["any"] : names(states)).map((state): Row => ({ type, state, result })),
+  return lines.slice(first + 2, end).flatMap((row, n) => {
+    const i = first + 2 + n;
+    const parts = cells(row);
+    assert.equal(parts.length, 3, `${at(i)} table row has ${parts.length} cells, not 3: ${row}`);
+    const [types, states, result] = parts as [string, string, string];
+    assert.ok(result === "posted" || result === "held", `${at(i)} table result: ${result}`);
+    return names(types, i).flatMap((type) =>
+      (states === "any" ? ["any"] : names(states, i)).map((state): Row => ({ type, state, result })),
     );
   });
 }
@@ -75,6 +90,23 @@ for (const { path, heading, ping } of copies) {
     const found = ping.exec(read(path));
     assert.ok(found, `${path} no longer has the ping sentence this test reads`);
     assert.equal(found[1], table.pingNamingSupervisorId);
+  });
+}
+
+// A row without outer pipes is a row on GitHub. These read a copy of the page, never the file.
+for (const { path, heading } of copies) {
+  const copy = read(path).replace(/^(\| *`ping` .*)$/m, "$1\n`report` | `queued` | held");
+  const row = copy.split("\n").indexOf("`report` | `queued` | held") + 1;
+
+  test(`a row without outer pipes in a copy of ${path} is read, not dropped`, () => {
+    assert.ok(row > 0, `${path} has no ping row to add a row below`);
+    assert.ok(markdownRows(path, heading, copy).some((r) => r.state === "queued"));
+    assert.throws(() => assert.deepEqual(markdownRows(path, heading, copy).map(line).sort(), table.rows.map(line).sort()));
+  });
+
+  test(`a row the parser cannot read in a copy of ${path} fails with its file and line`, () => {
+    const bad = copy.replace("`report` | `queued` | held", "`report` | held");
+    assert.throws(() => markdownRows(path, heading, bad), new RegExp(`${path.replace(".", "\\.")}:${row} table row has 2 cells`));
   });
 }
 
