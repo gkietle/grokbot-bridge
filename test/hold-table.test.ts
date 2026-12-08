@@ -28,20 +28,47 @@ const copies = [
   },
 ];
 
-// The cells of a Markdown table row, with or without outer pipes, as GitHub renders it.
-const cells = (row: string) => row.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((cell) => cell.trim());
+// GitHub trims and splits cells on ASCII spaces and tabs only. U+00A0 is text, so a line that holds only
+// U+00A0 is a row, not a blank line.
+const trim = (text: string) => text.replace(/^[ \t]+|[ \t]+$/g, "");
+const blank = (l: string) => trim(l) === "";
+
+// A line that starts another block ends the table: an ATX heading, a fence, a thematic break, a blockquote.
+const startsBlock = (l: string) =>
+  /^ {0,3}#{1,6}([ \t]|$)/.test(l) || /^ {0,3}(`{3,}|~{3,})/.test(l) || /^ {0,3}([-*_])([ \t]*\1){2,}[ \t]*$/.test(l) || /^ {0,3}>/.test(l);
+
+// The cells of a Markdown table row, with or without outer pipes, as GitHub renders it. Cells split on
+// unescaped pipes only, and an escaped pipe is one literal pipe in its cell.
+function cells(row: string): string[] {
+  const text = trim(row);
+  const parts: string[] = [];
+  let cell = "";
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === "\\" && text[i + 1] === "|") {
+      cell += "|";
+      i++;
+    } else if (text[i] === "|") {
+      parts.push(cell);
+      cell = "";
+    } else cell += text[i];
+  }
+  parts.push(cell);
+  if (text.startsWith("|")) parts.shift();
+  if (cell === "" && parts.length > 0) parts.pop();
+  return parts.map(trim);
+}
 
 // The rows of the one table under a heading, read from the text of a file. The table is the header, the
-// rule and every line after them up to the first blank line: GitHub renders each of those as a row. A row
-// this cannot read fails with the file and line. A cell that lists several names gives one row per name.
+// rule and every line after them up to the first blank line or the first line that starts another block:
+// GitHub renders each of those as a row. A row this cannot read fails with the file and line. A cell that lists several names gives one row per name.
 function markdownRows(path: string, heading: string, text = read(path)): Row[] {
   const lines = text.split("\n");
   const start = lines.indexOf(heading);
   assert.ok(start >= 0, `${path} has no "${heading}" section`);
   const first = lines.findIndex((l, i) => i > start && l.includes("|"));
   assert.ok(first > 0 && !lines.slice(start + 1, first).some((l) => l.startsWith("## ")), `${path} has no table under "${heading}"`);
-  let end = first;
-  while (end < lines.length && lines[end]!.trim() !== "") end++;
+  let end = first + 1;
+  while (end < lines.length && !blank(lines[end]!) && !startsBlock(lines[end]!)) end++;
 
   const at = (i: number) => `${path}:${i + 1}`;
   assert.deepEqual(cells(lines[first]!), ["`type`", "`state`", "Result"], `${at(first)} table header`);
@@ -93,20 +120,54 @@ for (const { path, heading, ping } of copies) {
   });
 }
 
-// A row without outer pipes is a row on GitHub. These read a copy of the page, never the file.
+test("cells splits on unescaped pipes only", () => {
+  assert.deepEqual(cells("| `a` | x\\|y | held |"), ["`a`", "x|y", "held"]);
+  assert.deepEqual(cells("`a` | x\\| | held"), ["`a`", "x|", "held"]);
+  assert.deepEqual(cells("\u00a0| b |"), ["\u00a0", "b"]);
+  const doc = "## H\n\n| `type` | `state` | Result |\n| --- | --- | --- |\n| `a` | `b` | po\\|sted |\n";
+  assert.throws(() => markdownRows("doc.md", "## H", doc), /doc\.md:5 table result: po\|sted/);
+});
+
+// These read a copy of each page, never the file. The ping row is the last row of the table, with or
+// without outer pipes.
+const pingRow = /^(\|? *`ping` [^\n]*)$/m;
+const extra = "`report` | `queued` | held";
+const blocks = ["# Next", "###### Next", "   ## Next", "#", "```", "~~~", "---", "* * *", "> quote"];
+
 for (const { path, heading } of copies) {
-  const copy = read(path).replace(/^(\| *`ping` .*)$/m, "$1\n`report` | `queued` | held");
-  const row = copy.split("\n").indexOf("`report` | `queued` | held") + 1;
+  const mine = (below: string, ping = pingRow) => read(path).replace(ping, `$1\n${below}`);
+  const rowsOf = (text: string) => markdownRows(path, heading, text).map(line).sort();
+  const expected = table.rows.map(line).sort();
+
+  test(`the ping row of ${path} is found with and without outer pipes`, () => {
+    assert.ok(pingRow.test(read(path)), `${path} has no ping row`);
+    const bare = read(path).replace(/^\| *(`ping` [^\n]*?) *\|$/m, "$1");
+    assert.ok(pingRow.test(bare));
+    assert.deepEqual(rowsOf(bare), expected);
+    assert.throws(() => assert.deepEqual(rowsOf(bare.replace(pingRow, `$1\n${extra}`)), expected));
+  });
 
   test(`a row without outer pipes in a copy of ${path} is read, not dropped`, () => {
-    assert.ok(row > 0, `${path} has no ping row to add a row below`);
-    assert.ok(markdownRows(path, heading, copy).some((r) => r.state === "queued"));
-    assert.throws(() => assert.deepEqual(markdownRows(path, heading, copy).map(line).sort(), table.rows.map(line).sort()));
+    const copy = mine(extra);
+    assert.ok(copy.includes(extra), `${path} has no ping row to add a row below`);
+    assert.ok(rowsOf(copy).some((r) => r.includes(" queued ")));
+    assert.throws(() => assert.deepEqual(rowsOf(copy), expected));
   });
 
   test(`a row the parser cannot read in a copy of ${path} fails with its file and line`, () => {
-    const bad = copy.replace("`report` | `queued` | held", "`report` | held");
-    assert.throws(() => markdownRows(path, heading, bad), new RegExp(`${path.replace(".", "\\.")}:${row} table row has 2 cells`));
+    const copy = mine("`report` | held");
+    const row = copy.split("\n").indexOf("`report` | held") + 1;
+    assert.throws(() => markdownRows(path, heading, copy), new RegExp(`${path.replace(".", "\\.")}:${row} table row has 2 cells`));
+  });
+
+  test(`a line of only U+00A0 below the table in a copy of ${path} is a row, not a blank line`, () => {
+    const copy = mine(`\u00a0\n${extra}`);
+    const row = copy.split("\n").indexOf("\u00a0") + 1;
+    assert.throws(() => markdownRows(path, heading, copy), new RegExp(`${path.replace(".", "\\.")}:${row} table row has 1 cells`));
+  });
+
+  test(`a line that starts another block below the table in a copy of ${path} ends the table`, () => {
+    for (const block of blocks) assert.deepEqual(rowsOf(mine(`${block}\n${extra}`)), expected, block);
   });
 }
 
