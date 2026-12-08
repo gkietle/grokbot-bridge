@@ -1,0 +1,15 @@
+{
+  "rows": [
+    { "type": "decision", "state": "any", "result": "posted" },
+    { "type": "reply", "state": "any", "result": "posted" },
+    { "type": "applied", "state": "any", "result": "posted" },
+    { "type": "report", "state": "done", "result": "posted" },
+    { "type": "report", "state": "failed", "result": "posted" },
+    { "type": "report", "state": "blocked", "result": "posted" },
+    { "type": "report", "state": "pr_ready", "result": "posted" },
+    { "type": "report", "state": "opened", "result": "held" },
+    { "type": "report", "state": "handover", "result": "held" },
+    { "type": "ping", "state": "any", "result": "held" }
+  ],
+  "pingNamingSupervisorId": "posted"
+}
