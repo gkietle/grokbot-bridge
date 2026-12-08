@@ -1,0 +1,21 @@
+name: commit-trailers
+
+# No commit of a pull request carries a Co-Authored-By trailer. It has no paths filter and runs on every pull request.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  no-coauthor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: scripts/tests/test-check-coauthor.sh
+      - run: scripts/check-coauthor.sh "$BASE" "$HEAD"
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
