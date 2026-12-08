@@ -91,6 +91,23 @@ The ask-first sentence: `Before you repeat anything with consequences, ask the b
 
 The plugin never sees the bot's answer, so a 2xx says only that the webhook took the message.
 
+## Held events
+
+The plugin posts a text as is, except an event it holds. An event is a JSON object with `v` equal to `1`, a string `type` and, on a `report`, a string `state`. The plugin reads only those fields, plus the text of a ping. The table is in [`server/hold.ts`](../server/hold.ts):
+
+| `type`                         | `state`                                 | Result |
+| ------------------------------ | --------------------------------------- | ------ |
+| `decision`, `reply`, `applied` | any                                     | posted |
+| `report`                       | `done`, `failed`, `blocked`, `pr_ready` | posted |
+| `report`                       | `opened`, `handover`                    | held   |
+| `ping`                         | any                                     | held   |
+
+- A held event is not sent: no POST. `grokbot_send` returns `Held locally, not posted (type=<type>)`, or `Held locally, not posted (type=<type>, state=<state>)` when the event has a state. It does not count toward the rate limit, and the `reply` flag does not change the class.
+- The plugin writes one line to its log: `grokbot-bridge: <message id> from <agent id> held, not posted (event="<event id>" type=<type> state=<state>)`. The event id is the event's own `id`, as JSON text cut to 80 characters. The line never carries the key, the URL or the event's text.
+- A `ping` whose text names a supervisor message id, `s<YYYYMMDD>-<n>`, is posted. A held `report` that names one stays held.
+- Everything else is posted: a text that is not JSON or not an object, a missing or different `v`, a type or state the table does not name, and the **Send test** body. When classifying or logging a hold throws, the event is posted.
+- The plugin cannot tell whether a `pr_ready` report will be followed by a request for approval, so it posts every one.
+
 ## Answers into the agent
 
 The bot answers with Paseo's `send_agent_prompt` to `from.agentId`, with `notifyOnFinish: false` and `activeTurnBehavior: "steer"`. The first line of the prompt is `grokbot-bridge re <id>`: the answer to the agent's message `<id>`. The answer starts on the second line.

@@ -3,6 +3,7 @@ import { defineAgentTool } from "@getpaseo/plugin/server";
 import { z } from "zod";
 import { protocolVersion } from "../shared/routine.ts";
 import { type BridgeSettings, headerNameProblem, keyProblem, urlProblem } from "../shared/settings.ts";
+import { heldLine, heldText, holdOf } from "./hold.ts";
 import { DeliveryError, SendError, type SettingsWithKey, headersFor, postWebhook, reasonOf, type Webhook } from "./send.ts";
 
 export const prefix = "grokbot-bridge";
@@ -117,6 +118,15 @@ export function sendTool(role: string | null, bot: BridgeSettings, read: ReadSet
         const settings = await read();
         if (text.length > settings.textMax) throw new SendError(`text is ${text.length} characters, the limit is ${settings.textMax}`);
         const webhook = webhookOf(settings);
+        // Fail open: if classifying the event or logging the hold throws, the message is posted.
+        let held: ReturnType<typeof holdOf> = null;
+        try {
+          held = holdOf(text);
+          if (held) console.log(heldLine(prefix, id, agent.id, held));
+        } catch {
+          held = null;
+        }
+        if (held) return { text: heldText(held) };
         limit(agent.id);
         const message: Message = {
           v: protocolVersion,
