@@ -93,7 +93,7 @@ The plugin never sees the bot's answer, so a 2xx says only that the webhook took
 
 ## Held events
 
-The plugin posts a text as is, except an event it holds. An event is a JSON object with `v` equal to `1`, a string `type` and, on a `report`, a string `state`. The plugin reads only those fields, plus the text of a ping. The table is in [`server/hold.ts`](../server/hold.ts):
+The plugin posts a text as is, except an event it holds. An event is a JSON object with `v` equal to `1`, a string `type` and, on a `report`, a string `state`. The plugin reads only those fields, plus the text of a ping. [`hold-table.json`](hold-table.json) has the table and the ping rule as data, and `test/hold-table.test.ts` fails when the code, this page or the README disagrees with it. The table is in [`server/hold.ts`](../server/hold.ts):
 
 | `type`                         | `state`                                 | Result |
 | ------------------------------ | --------------------------------------- | ------ |

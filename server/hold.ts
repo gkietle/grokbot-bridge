@@ -7,6 +7,9 @@ export const tableSource = "the event table in playbooks/supervisor.md of the te
 
 // Posted whatever the state: decision, reply, applied. A report is posted in four states and held in
 // two; a ping is held. A type or state this table does not name is posted.
+// docs/hold-table.json has this table as data. test/hold-table.test.ts reads the sets below from this
+// file's text, so renaming or reformatting one fails it. It does not catch a new `if` in holdOf for a
+// type or state that no row lists.
 const posted = new Set(["decision", "reply", "applied"]);
 const postedReportStates = new Set(["done", "failed", "blocked", "pr_ready"]);
 const heldReportStates = new Set(["opened", "handover"]);
