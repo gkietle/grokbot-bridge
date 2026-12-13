@@ -96,7 +96,9 @@ test("grokbot_send posts every text verbatim, JSON-looking or not, and counts it
     assert.equal(hook.got.length, i + 1, text);
     assert.equal((JSON.parse(hook.got[i].body) as Message).text, text);
   }
-  while (hook.got.length < perAgentPerMinute) await send(settings, { text: ping }, "builder", limit);
+  for (let i = texts.length; i < perAgentPerMinute; i++) {
+    assert.match((await send(settings, { text: ping }, "builder", limit)).text ?? "", /^Accepted gb-/);
+  }
   const over = await send(settings, { text: ping }, "builder", limit);
   assert.equal(over.text, "Not delivered: rate limit, at most 6 messages a minute from one agent.");
   assert.equal(hook.got.length, perAgentPerMinute);
