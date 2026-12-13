@@ -78,6 +78,30 @@ test("grokbot_send posts a protocol v1 body with the sender", async (t) => {
   assert.equal(hook.got[0].headers.authorization, `Bearer ${key}`);
 });
 
+test("grokbot_send posts every text verbatim, JSON-looking or not, and counts it toward the rate limit", async (t) => {
+  const hook = httpsWebhook(t, [200]);
+  const settings = { ...base, url: hook.url };
+  const limit = rateLimit();
+  const ping = JSON.stringify({ v: 1, id: "o/r#1/e2", type: "ping", say: "link check" });
+  const texts = [
+    JSON.stringify({ v: 1, id: "o/r#1/e1", type: "report", state: "opened", say: "x" }),
+    ping,
+    "hello, are you there?",
+    "[1]",
+  ];
+  for (const [i, text] of texts.entries()) {
+    const result = await send(settings, { text, reply: false }, "builder", limit);
+    assert.equal(result.isError, undefined, text);
+    assert.match(result.text ?? "", /^Accepted gb-/, text);
+    assert.equal(hook.got.length, i + 1, text);
+    assert.equal((JSON.parse(hook.got[i].body) as Message).text, text);
+  }
+  while (hook.got.length < perAgentPerMinute) await send(settings, { text: ping }, "builder", limit);
+  const over = await send(settings, { text: ping }, "builder", limit);
+  assert.equal(over.text, "Not delivered: rate limit, at most 6 messages a minute from one agent.");
+  assert.equal(hook.got.length, perAgentPerMinute);
+});
+
 test("grokbot_send passes reply false", async (t) => {
   const hook = httpsWebhook(t, [200]);
   const result = await send({ ...base, url: hook.url }, { text: "done", reply: false }, null);
