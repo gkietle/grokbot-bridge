@@ -99,7 +99,8 @@ export function createWatcher(deps: WatchDeps) {
   let refreshing = false;
   let stopped = false;
   let release = () => {};
-  const candidates = new Map<string, { status: JobStatus; since: number }>();
+  // A status the job shows but has not held long enough to report, with the run it belongs to.
+  const candidates = new Map<string, { status: JobStatus; runId: string | null; since: number }>();
   const subscribers = new Set<{ workspaceId?: string; push(jobs: JobView[]): Promise<void> }>();
 
   // Disk writes and sends run one at a time, in order.
@@ -220,7 +221,8 @@ export function createWatcher(deps: WatchDeps) {
     evaluate();
   }
 
-  const reported = (job: Job): JobStatus | null => (job.queue.at(-1) ?? job.last)?.status ?? null;
+  const latest = (job: Job): Report | null => job.queue.at(-1) ?? job.last;
+  const runOf = (report: Report): string | null => (JSON.parse(report.body) as { runId?: string }).runId ?? null;
 
   // Called from the agent list, the turn hooks and the tick: an error is logged, never thrown into
   // the plugin process that also runs grokbot_send.
@@ -252,15 +254,20 @@ export function createWatcher(deps: WatchDeps) {
         if (!lead.archived) Object.assign(job, { title: lead.title, workspaceId: lead.workspaceId });
         changed = true;
       }
-      const previous = reported(job);
-      const derived = deriveJob(leads, treeOf(leads, agents.values()), (id) => store.turns[id], previous, at);
-      if (!derived || derived.status === previous) {
+      const last = latest(job);
+      const derived = deriveJob(leads, treeOf(leads, agents.values()), (id) => store.turns[id], last?.status ?? null, at);
+      const turn = store.turns[lead.id];
+      const runId = lead.activeTurnId ?? turn?.turnId ?? null;
+      // Each run ends once: an end status repeats only for a Lead turn the hooks saw end after the
+      // last report, such as a follow-up that started and ended between two looks at the list.
+      const newRun = !!last && settled.has(last.status) && !!turn?.turnId && turn.state !== "started" && turn.turnId !== runOf(last);
+      if (!derived || (derived.status === last?.status && !newRun)) {
         candidates.delete(jobId);
         continue;
       }
       const candidate = candidates.get(jobId);
-      const since = candidate?.status === derived.status ? candidate.since : at;
-      candidates.set(jobId, { status: derived.status, since });
+      const since = candidate?.status === derived.status && candidate.runId === runId ? candidate.since : at;
+      candidates.set(jobId, { status: derived.status, runId, since });
       if (settled.has(derived.status) && at - since < settleMs) continue;
       // STALLED only once a read of the whole list, begun after the job looked stalled, confirms it.
       if (derived.status === "STALLED" && listedAt < since) {
@@ -277,7 +284,7 @@ export function createWatcher(deps: WatchDeps) {
       const body = statusBody({
         timestamp: new Date(at).toISOString(),
         id: lead.id,
-        runId: lead.activeTurnId ?? store.turns[lead.id]?.turnId ?? null,
+        runId,
         status: derived.status,
         jobId,
         serverId: serverIdOf(lead.id),

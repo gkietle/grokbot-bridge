@@ -140,6 +140,52 @@ test("each job status reaches the webhook once, signed, with identifiers only, a
   assert.deepEqual(paseo.misuse, []);
 });
 
+test("a follow-up run that starts and ends between two looks still gets one FINISHED, with its own runId", async (t) => {
+  const hook = httpsWebhook(t, [200]);
+  const file = freshFile();
+  const { watcher, advance } = watcherFor(t, { file });
+  const paseo = fakePaseo([lead({ status: "running", activeTurn: { turnId: "turn-1", startedAt: null } })]);
+  const reports = () => hook.got.map((post) => [JSON.parse(post.body).status, JSON.parse(post.body).runId]);
+  const upTo = async (count: number) => {
+    for (let waited = 0; hook.got.length < count && waited < 2_000; waited += 10) await new Promise((resolve) => setTimeout(resolve, 10));
+  };
+  watcher.attach(paseo.api);
+  watcher.turn("lead", { turnId: "turn-1", state: "started" });
+  await until(() => hook.got.length === 1, "RUNNING");
+  watcher.turn("lead", { turnId: "turn-1", state: "completed" });
+  paseo.upsert(lead({ updatedAt: iso(t0 + 1) }));
+  advance(settleMs);
+  watcher.evaluate();
+  await until(() => hook.got.length === 2, "FINISHED of turn-1");
+
+  // A follow-up prompt starts turn-2. The watcher has not seen the Lead running yet: no end report.
+  watcher.turn("lead", { turnId: "turn-2", state: "started" });
+  advance(settleMs);
+  watcher.evaluate();
+  await upTo(3);
+  assert.deepEqual(reports(), [["RUNNING", "turn-1"], ["FINISHED", "turn-1"]]);
+
+  // Turn-2 ends before the watcher ever saw the Lead running.
+  watcher.turn("lead", { turnId: "turn-2", state: "completed" });
+  paseo.upsert(lead({ updatedAt: iso(t0 + 2), lastUserMessageAt: iso(t0 + 2) }));
+  advance(settleMs);
+  watcher.evaluate();
+  await upTo(3);
+
+  // Neither run gets a second FINISHED, also after a restart.
+  advance(settleMs);
+  watcher.evaluate();
+  await quiet();
+  await watcher.stop();
+  const again = watcherFor(t, { file });
+  again.watcher.attach(fakePaseo([lead({ updatedAt: iso(t0 + 2), lastUserMessageAt: iso(t0 + 2) })]).api);
+  await quiet();
+  again.advance(settleMs);
+  again.watcher.evaluate();
+  await quiet();
+  assert.deepEqual(reports(), [["RUNNING", "turn-1"], ["FINISHED", "turn-1"], ["FINISHED", "turn-2"]]);
+});
+
 test("a child that wakes its Lead within the settle time does not make the job FINISHED", async (t) => {
   const hook = httpsWebhook(t, [200]);
   const { watcher, advance } = watcherFor(t);
