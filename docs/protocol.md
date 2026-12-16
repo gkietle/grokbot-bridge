@@ -215,7 +215,7 @@ The plugin makes the signing secret itself: 32 random bytes as hex. It never sen
 | `event` | string | Always `statusChange`. |
 | `timestamp` | string | ISO 8601 time in UTC when the plugin derived the status. The same on every try. |
 | `id` | string | The Lead's agent id: the target for `get_agent_status`. With several agents labeled with one job id, the oldest. |
-| `runId` | string, optional | The Lead's Paseo turn id, the running one or else the last one the plugin saw. |
+| `runId` | string, optional | The Lead's Paseo turn id, the running one or else the last one the plugin saw. Each run's end status (`FINISHED`, `ERROR`, `CANCELLED`) goes out once under its run's id, so a follow-up run gets its own end report even when its `RUNNING` was not seen. The first `RUNNING` of a new Lead often has none: Paseo has not given the turn an id yet. |
 | `status` | string | One of the statuses above. |
 | `jobId` | string | The value of the Lead's `grokbot.watch` label. |
 | `serverId` | string, optional | The daemon's server id. |
