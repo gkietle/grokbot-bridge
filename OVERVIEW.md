@@ -18,7 +18,7 @@ An accepted message is not an answer: the plugin cannot see the bot's side. When
 
 The settings screen copies a ready routine prompt. Paste it as the bot's instructions and add your own rules after its last line.
 
-**Job status reports.** A bot that creates a Lead agent with the label `grokbot.watch=<job id>` gets a report each time that job's status changes: `RUNNING`, `NEEDS_INPUT`, `STALLED`, `ERROR`, `CANCELLED` or `FINISHED`. A job is the Lead and every agent it starts. `FINISHED` comes only when all of them stopped with no error. An agent that waits for a permission makes the job `NEEDS_INPUT`, and the plugin never answers it. The plugin reads Paseo's agent list, so it also catches up after a restart. Each report goes once, signed with HMAC-SHA256 in `X-Paseo-Signature`, to the status webhook. In the app, a badge under each watched workspace shows the job's status, and the settings screen lists the watched jobs with a **Resend** button.
+**Job status reports.** A bot that creates a Lead agent with the label `grokbot.watch=<job id>` gets a report each time that job's status changes: `RUNNING`, `NEEDS_INPUT`, `STALLED`, `ERROR`, `CANCELLED` or `FINISHED`. A job is the Lead and every agent it starts. `FINISHED` comes only when all of them stopped with no error. An agent that waits for a permission makes the job `NEEDS_INPUT`, and the plugin never answers it. The plugin reads Paseo's agent list, so it also catches up after a restart, once an app, an agent or a scheduled run touches the daemon. Each report goes once, signed with HMAC-SHA256 in `X-Paseo-Signature`, to the status webhook. In the app, a badge under each watched workspace shows the job and its status, and **Grok jobs** in the sidebar lists the watched jobs with **Open** for each Lead and a **Resend** button.
 
 ## Setup
 
@@ -48,5 +48,5 @@ The README has the full walkthrough for both sides, and the steps for upgrading 
 - At most 6 messages a minute from one agent and 30 from all agents.
 - 8 seconds per try. Up to three tries on a timeout, a 5xx or a network error, all with the same id. Skipping a repeated id is best effort on the bot's side.
 - One webhook per daemon. The protocol has no bot-started exchange: a prompt the bot sends on its own is an ordinary Paseo prompt.
-- One status webhook per daemon. An end status is sent after the job held it for 30 seconds, and `STALLED` after 30 minutes without a change. A report is tried 3 times; one that failed waits for **Resend**.
+- One status webhook per daemon. An end status is sent after the job held it for 30 seconds, and `STALLED` after 30 minutes without a change, which a healthy tool call that long and silent also causes. A report is tried 3 times; one that failed waits for **Resend**.
 - After the plugin starts, the job watch begins at the first agent hook, or when a Paseo app shows the badge or the settings screen: plugin code has no access to Paseo's agent list before that.

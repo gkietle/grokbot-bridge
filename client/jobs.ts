@@ -1,23 +1,6 @@
-import { badgeOf, type BadgeTone, deliveryText, type JobView, watchLabel } from "../shared/watch.ts";
+import { deliveryText, failedSend, type JobView, watchLabel } from "../shared/watch.ts";
 
 // What the app shows about watched jobs, apart from the components so it can be tested.
-
-const failedSend = (job: JobView) => job.delivery?.state === "not_delivered" || job.delivery?.state === "unconfirmed";
-// badgeOf's label without its "Grok · " lead: the status, and "send failed" when the last send failed.
-const statusOf = (jobs: JobView[]) => badgeOf(jobs)?.label.replace(/^Grok · /, "") ?? "";
-
-// The workspace badge: the job that most needs a look, by id, and how many more the workspace holds.
-export function workspaceBadge(jobs: JobView[]): { label: string; tone: BadgeTone; accessibilityLabel: string } | null {
-  const badge = badgeOf(jobs);
-  if (!badge) return null;
-  const shown = jobs.find((job) => badgeOf([job])?.label === badge.label) ?? jobs[0];
-  const more = jobs.length > 1 ? ` +${jobs.length - 1}` : "";
-  return {
-    label: `Grok · ${shown.jobId} · ${statusOf([shown])}${more}`,
-    tone: badge.tone,
-    accessibilityLabel: `Grok Bot jobs: ${jobs.map((job) => `${job.jobId} ${statusOf([job])}`).join(", ")}`,
-  };
-}
 
 // The Watched jobs header: how many, and which last sends failed. `canOpen`: the jobs below have Open.
 export function jobsSummary(jobs: JobView[], canOpen: boolean): { hint: string; error: string | null } {

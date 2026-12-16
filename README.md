@@ -172,7 +172,7 @@ Each report carries the job id, the Lead's agent id, the status and a few ids, n
 | --- | --- |
 | `RUNNING` | An agent of the job is working. |
 | `NEEDS_INPUT` | An agent of the job waits for a permission or an answer. `childAgentId` names a child. Nothing answers it for you. |
-| `STALLED` | Running, but no agent of the job changed for 30 minutes. |
+| `STALLED` | Running, but no agent of the job changed for 30 minutes. A healthy tool call that runs that long without output reports it too, then `RUNNING`. |
 | `ERROR` | The Lead failed or settled with an error, such as a used-up quota, or a child that is not archived still holds an error when the job stops. |
 | `CANCELLED` | The Lead was archived or stopped, or a daemon restart cut its turn off. |
 | `FINISHED` | The Lead and every agent it started stopped, with no error. |
@@ -345,7 +345,7 @@ Layout:
 | `shared/watch.ts` | Both | How an agent and a job are classified, the report body, the status contracts, the badge and row text. |
 | `shared/settings.ts` | Both | The settings schema, the RPC contracts, the URL and header-name checks. |
 | `shared/routine.ts` | Both | The protocol version and the routine prompt. |
-| `index.client.tsx`, `client/` | App | The settings screen, the workspace badge and the Grok jobs screen. `client/draft.ts` turns the messages form's edits into the values to save and decides what the Key, Save key and Send test rows show. `client/status-settings.tsx` is the Job status webhook section. `client/watched-jobs.tsx` is the list of watched jobs, in settings and on the Grok jobs screen. `client/jobs.ts` decides what the badge, the list header and each job's rows say. |
+| `index.client.tsx`, `client/` | App | The settings screen, the workspace badge and the Grok jobs screen. `client/draft.ts` turns the messages form's edits into the values to save and decides what the Key, Save key and Send test rows show. `client/status-settings.tsx` is the Job status webhook section. `client/watched-jobs.tsx` is the list of watched jobs, in settings and on the Grok jobs screen. `client/jobs.ts` decides what the list header and each job's rows say; the badge text comes from `shared/watch.ts`. |
 | `media/` | Listing | The registry icon. |
 
 Changing the body or its meaning? Change `shared/routine.ts` with it, raise `protocolVersion` when a field changes meaning, and update [docs/protocol.md](docs/protocol.md).

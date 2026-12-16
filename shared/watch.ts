@@ -239,13 +239,20 @@ const tones: Record<JobStatus, BadgeTone> = {
   FINISHED: "success",
 };
 const rank: JobStatus[] = ["NEEDS_INPUT", "ERROR", "STALLED", "RUNNING", "CANCELLED", "FINISHED"];
-const failedSend = (job: JobView) => job.delivery?.state === "not_delivered" || job.delivery?.state === "unconfirmed";
+export const failedSend = (job: JobView) => job.delivery?.state === "not_delivered" || job.delivery?.state === "unconfirmed";
+// One job on the badge: its status, and "send failed" when its last report did not get through.
+const badgeStatus = (job: JobView) => `${job.status ?? "watching"}${failedSend(job) ? " · send failed" : ""}`;
 
-// The workspace badge names the job that most needs a look: a failed send first, then by status.
-export function badgeOf(jobs: JobView[]): { label: string; tone: BadgeTone } | null {
+// The workspace badge names the job that most needs a look, a failed send first, then by status,
+// counts the workspace's other jobs, and lists every job for screen readers.
+export function badgeOf(jobs: JobView[]): { label: string; tone: BadgeTone; accessibilityLabel: string } | null {
   if (jobs.length === 0) return null;
   const order = (job: JobView) => (failedSend(job) ? -1 : job.status ? rank.indexOf(job.status) : rank.length);
   const job = [...jobs].sort((a, b) => order(a) - order(b))[0];
-  if (failedSend(job)) return { label: `Grok · ${job.status} · send failed`, tone: "danger" };
-  return job.status ? { label: `Grok · ${job.status}`, tone: tones[job.status] } : { label: "Grok · watching", tone: "muted" };
+  const more = jobs.length > 1 ? ` +${jobs.length - 1}` : "";
+  return {
+    label: `Grok · ${job.jobId} · ${badgeStatus(job)}${more}`,
+    tone: failedSend(job) ? "danger" : job.status ? tones[job.status] : "muted",
+    accessibilityLabel: `Grok Bot jobs: ${jobs.map((each) => `${each.jobId} ${badgeStatus(each)}`).join(", ")}`,
+  };
 }

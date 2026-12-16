@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { jobHint, jobsSummary, reportRow, type Resend, workspaceBadge, workspaceName } from "../client/jobs.ts";
-import type { JobView } from "../shared/watch.ts";
+import { jobHint, jobsSummary, reportRow, type Resend, workspaceName } from "../client/jobs.ts";
+import { badgeOf, type JobView } from "../shared/watch.ts";
 
 const at = "2026-12-16T10:33:04.000Z";
 const job = (jobId: string, fields: Partial<JobView> = {}): JobView => ({
@@ -18,23 +18,23 @@ const failed = (jobId: string, fields: Partial<JobView> = {}) =>
   job(jobId, { status: "FINISHED", delivery: { state: "unconfirmed", at, reason: "3 tries failed (HTTP 503; HTTP 503; HTTP 503)" }, ...fields });
 
 test("a workspace without watched jobs shows no badge", () => {
-  assert.equal(workspaceBadge([]), null);
+  assert.equal(badgeOf([]), null);
 });
 
 test("the badge names the workspace's one job and its status", () => {
-  assert.deepEqual(workspaceBadge([job("PER-1")]), { label: "Grok · PER-1 · RUNNING", tone: "info", accessibilityLabel: "Grok Bot jobs: PER-1 RUNNING" });
-  assert.equal(workspaceBadge([job("PER-1", { status: null, eventId: null, delivery: null })])?.label, "Grok · PER-1 · watching");
+  assert.deepEqual(badgeOf([job("PER-1")]), { label: "Grok · PER-1 · RUNNING", tone: "info", accessibilityLabel: "Grok Bot jobs: PER-1 RUNNING" });
+  assert.equal(badgeOf([job("PER-1", { status: null, eventId: null, delivery: null })])?.label, "Grok · PER-1 · watching");
 });
 
 test("with several jobs, the badge names the one that most needs a look and counts the rest", () => {
-  const badge = workspaceBadge([job("PER-1", { status: "FINISHED" }), job("PER-2", { status: "NEEDS_INPUT" }), job("PER-3")]);
+  const badge = badgeOf([job("PER-1", { status: "FINISHED" }), job("PER-2", { status: "NEEDS_INPUT" }), job("PER-3")]);
   assert.equal(badge?.label, "Grok · PER-2 · NEEDS_INPUT +2");
   assert.equal(badge?.tone, "warning");
   assert.equal(badge?.accessibilityLabel, "Grok Bot jobs: PER-1 FINISHED, PER-2 NEEDS_INPUT, PER-3 RUNNING");
 });
 
 test("a failed send outranks every status in the badge", () => {
-  const badge = workspaceBadge([job("PER-1", { status: "NEEDS_INPUT" }), failed("PER-2")]);
+  const badge = badgeOf([job("PER-1", { status: "NEEDS_INPUT" }), failed("PER-2")]);
   assert.equal(badge?.label, "Grok · PER-2 · FINISHED · send failed +1");
   assert.equal(badge?.tone, "danger");
 });

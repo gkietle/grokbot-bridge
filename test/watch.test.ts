@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { deriveAgentStateBucket } from "@getpaseo/protocol/agent-state-bucket";
 import { iso, snapshot, t0 } from "./agents.ts";
-import { type AgentFacts, badgeOf, deliveryText, deriveJob, factsOf, type JobStatus, type JobView, statusBody, stalledMs, treeOf, type Turn } from "../shared/watch.ts";
+import { type AgentFacts, deliveryText, deriveJob, factsOf, type JobStatus, type JobView, statusBody, stalledMs, treeOf, type Turn } from "../shared/watch.ts";
 
 const facts = (id: string, fields: Record<string, unknown> = {}) => factsOf(snapshot(id, fields))!;
 
@@ -126,14 +126,6 @@ const view = (status: JobStatus | null, state?: "pending" | "accepted" | "not_de
   status,
   eventId: status && "e1",
   delivery: state ? { state, at: iso(t0), ...(reason && { reason }) } : null,
-});
-
-test("the badge names the job that most needs a look, a failed send first", () => {
-  assert.equal(badgeOf([]), null);
-  assert.deepEqual(badgeOf([view("RUNNING", "accepted"), view("NEEDS_INPUT", "accepted")]), { label: "Grok · NEEDS_INPUT", tone: "warning" });
-  assert.deepEqual(badgeOf([view("NEEDS_INPUT", "accepted"), view("FINISHED", "unconfirmed")]), { label: "Grok · FINISHED · send failed", tone: "danger" });
-  assert.deepEqual(badgeOf([view("FINISHED", "accepted")]), { label: "Grok · FINISHED", tone: "success" });
-  assert.deepEqual(badgeOf([view(null)]), { label: "Grok · watching", tone: "muted" });
 });
 
 test("the job row says how the last report went", () => {
