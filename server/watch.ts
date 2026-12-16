@@ -310,7 +310,7 @@ export function createWatcher(deps: WatchDeps) {
   }
 
   function gone(id: string, job: Job): AgentFacts {
-    return { id, parentId: null, jobId: null, title: job.title, workspaceId: job.workspaceId, createdAt: 0, updatedAt: 0, archived: true, activeTurnId: null, userPrompted: true, state: "stopped" };
+    return { id, parentId: null, jobId: null, title: job.title, workspaceId: job.workspaceId, createdAt: 0, updatedAt: 0, archived: true, activeTurnId: null, userPrompted: true, state: "stopped", reopened: null };
   }
 
   function serverIdOf(agentId: string): string | null {
