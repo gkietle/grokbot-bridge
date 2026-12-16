@@ -8,7 +8,8 @@ export class SendError extends Error {}
 export type SettingsWithKey = BridgeSettings & { key: string };
 
 // The URL and the complete headers of one send, built and checked once, before the send counts.
-export type Webhook = { url: string; headers: Record<string, string> };
+// A function builds them again for each try, as a signature over the time of the try needs.
+export type Webhook = { url: string; headers: Record<string, string> | (() => Record<string, string>) };
 
 // A POST that ended without a 2xx. `refused`: its only try got a 3xx or 4xx, so the webhook did not
 // take the message. `status`: the HTTP status of the last try, when it got one.
@@ -52,10 +53,16 @@ export function headersFor({ key, authHeader }: { key: string; authHeader: strin
   return headers;
 }
 
-// One POST of `body`; retried on a network error, a timeout or a 5xx. Resolves with the number of
-// tries on HTTP 2xx, otherwise throws a DeliveryError. `signal` cancels the send, including a wait
-// between tries.
-export async function postWebhook({ url, headers }: Webhook, body: string, signal?: AbortSignal, waits = backoffMs): Promise<number> {
+// One POST of `body`; retried on a network error, a timeout or an HTTP status that `retryable`
+// accepts, a 5xx by default. Resolves with the number of tries on HTTP 2xx, otherwise throws a
+// DeliveryError. `signal` cancels the send, including a wait between tries.
+export async function postWebhook(
+  { url, headers }: Webhook,
+  body: string,
+  signal?: AbortSignal,
+  waits = backoffMs,
+  retryable = (status: number) => status >= 500,
+): Promise<number> {
   const tries: string[] = [];
   let status: number | undefined;
   for (let attempt = 0; attempt <= waits.length; attempt++) {
@@ -64,7 +71,8 @@ export async function postWebhook({ url, headers }: Webhook, body: string, signa
       if (attempt > 0) await sleep(waits[attempt - 1], undefined, { signal });
       const timeout = AbortSignal.timeout(timeoutMs);
       // Redirects are not followed: the key would go with them to another host.
-      response = await fetch(url, { method: "POST", headers, body, redirect: "manual", signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+      const sent = typeof headers === "function" ? headers() : headers;
+      response = await fetch(url, { method: "POST", headers: sent, body, redirect: "manual", signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
     } catch (error) {
       if (signal?.aborted) throw new SendError("cancelled");
       tries.push(failure(error));
@@ -75,8 +83,8 @@ export async function postWebhook({ url, headers }: Webhook, body: string, signa
     if (response.ok) return attempt + 1;
     status = response.status;
     tries.push(`HTTP ${status}`);
-    if (status < 500) break;
+    if (!retryable(status)) break;
   }
-  const refused = tries.length === 1 && status !== undefined && status < 500;
+  const refused = tries.length === 1 && status !== undefined && !retryable(status);
   throw new DeliveryError(`${tries.length} ${tries.length === 1 ? "try" : "tries"} failed (${tries.join("; ")})`, refused, status);
 }

@@ -6,6 +6,7 @@ A [Paseo](https://paseo.sh) plugin for Grok routines. Every agent on a Paseo dae
 - The plugin adds who sent the message (agent id, title, `role` label, workspace id) and an opaque message id, and POSTs it as JSON to the bot's webhook.
 - When the agent asks for an answer, the bot answers with Paseo's `send_agent_prompt`. The first line of the answer is `grokbot-bridge re <id>`.
 - No agent needs its own link, key or setup: one webhook serves the whole daemon.
+- Apart from messages, the plugin reports the status of each job a dispatcher labeled `grokbot.watch=<job id>` to a second, signed webhook: running, needs input, error, stalled, cancelled, finished. See [Job status webhook](#job-status-webhook).
 
 The protocol is plain JSON over an HTTPS POST, so other webhook bots work too, with one extra setup step ([step 5](#5-bot-side-point-the-prompt-at-the-request-body)). Only Grok routines have been tested.
 
@@ -14,6 +15,7 @@ flowchart LR
     A[Agent on the daemon] -- grokbot_send --> P[grokbot-bridge plugin]
     P -- "HTTPS POST, JSON (protocol v1)" --> W[Bot webhook routine]
     W -- "send_agent_prompt over its Paseo MCP connection" --> A
+    P -- "statusChange of watched jobs, signed" --> S[Status receiver routine]
 ```
 
 ## Contents
@@ -21,6 +23,7 @@ flowchart LR
 - [Requirements](#requirements)
 - [Install](#install)
 - [Set up both sides](#set-up-both-sides)
+- [Job status webhook](#job-status-webhook)
 - [Settings](#settings)
 - [Upgrading from 0.1.0](#upgrading-from-010)
 - [What agents get back](#what-agents-get-back)
@@ -153,6 +156,29 @@ Open a new agent, or reload one that was open before setup. Ask it to send the b
 - **Bot:** it handles the message, answers, and tells you one line about it.
 - **Agent, later:** a prompt arrives whose first line is `grokbot-bridge re gb-…`, with the same id, and the answer below it.
 
+## Job status webhook
+
+The plugin tells a bot when a job it handed to Paseo changes status, so the bot does not have to ask. A job is a Lead agent and every agent it starts, at any depth.
+
+1. **Bot side.** Create a webhook routine for the status reports, apart from the messages routine, and have it verify `X-Paseo-Signature` ([Request](docs/protocol.md#request-1)).
+2. **Paseo side.** In **Settings › Plugins › Grok Bot bridge**, under **Job status webhook**, enter the routine's URL as **Status webhook URL** and press **Save**.
+3. Press **Export** on **Signing secret**. The plugin makes a secret, if it has none, and writes it to `$PASEO_HOME/grokbot-bridge/status-signing-secret.txt` on the daemon host, mode 600. The screen shows the path, never the secret.
+4. **Bot side.** Register the secret from that file with the routine, then delete the file.
+5. **Dispatcher.** Create each Lead with the label `grokbot.watch=<job id>`, for example MCP `create_agent` with `labels: {"grokbot.watch": "PER-27"}`. The Lead starts its children as usual, with the `paseo` CLI or Paseo's tools.
+
+Each report carries the job id, the Lead's agent id, the status and a few ids, never anything an agent wrote. The receiver reads details through its own Paseo MCP connection.
+
+| Status | Means |
+| --- | --- |
+| `RUNNING` | An agent of the job is working. |
+| `NEEDS_INPUT` | An agent of the job waits for a permission or an answer. `childAgentId` names a child. Nothing answers it for you. |
+| `STALLED` | Running, but no agent of the job changed for 30 minutes. |
+| `ERROR` | The Lead failed or settled with an error, such as a used-up quota, or a child that is not archived still holds an error when the job stops. |
+| `CANCELLED` | The Lead was archived or stopped, or a daemon restart cut its turn off. |
+| `FINISHED` | The Lead and every agent it started stopped, with no error. |
+
+Each status change is sent once; the full rules are in [Statuses](docs/protocol.md#statuses). In the app, each workspace with a watched Lead shows a badge such as `Grok · RUNNING` under its title, red with `send failed` when the last report did not get through. **Watched jobs** on the settings screen lists every job with its last report and a **Resend** button.
+
 ## Settings
 
 **Settings › Plugins › Grok Bot bridge**, top to bottom. The key is not a setting: **Save key** writes it to a file on the daemon host (see [Security](#security)). The other values are ordinary host settings: every Paseo app connected to the daemon with the right to manage it can read and change them. A saved change applies to the next send, except where a row says it reaches an agent when it next opens.
@@ -171,6 +197,15 @@ Open a new agent, or reload one that was open before setup. Ask it to send the b
 | **Reload** | — | Shown when a save failed, when the daemon holds newer settings than the screen, or, with no edits and no typed key, when the check for a saved key found none or failed, for example after another app saved the first key. Reads the saved settings again and clears the error. Unsaved edits are lost. |
 | **Send test** | — | Sends one test message to the saved URL with the saved key, in the header shown in **Auth header**, saved or not. Available when the saved settings have Enabled on and an https URL, the URL is unchanged on screen, a key is saved for it, the Auth header shown is valid, and no save is running; otherwise its hint names what is missing. While the Auth header shown is not saved, the result says agents still use the saved one until you press **Save**. |
 | **Routine prompt** | — | **Copy** puts the bot routine's instructions for protocol v1 on the clipboard. Copy them again after every plugin update. |
+
+Under **Job status webhook**:
+
+| Row | Default | What it does |
+| --- | --- | --- |
+| **Status webhook URL** | empty | The POST URL of the routine that receives job status reports, with the same rules as **Webhook URL**. Empty: reports are not sent, and each job row says so. **Save URL** stores it; it applies to the next report. |
+| **Signing secret** | none | **Export** writes the secret to a file on the daemon host and names the file, after making one when there is none. No app ever receives it. |
+| **Replace signing secret** | — | Makes a new secret and exports it. The receiver refuses reports until you register the new one. |
+| **Watched jobs** | — | Every watched job: its id, the Lead's title, its last report and how it went. **Resend** posts the job's last report again with the same `X-Webhook-ID`. |
 
 ## Upgrading from 0.1.0
 
@@ -214,6 +249,8 @@ The exact strings, retries, rate limits and body fields are in [docs/protocol.md
 - **The bot can act on the daemon.** The bot's own Paseo MCP connection, not this plugin, lets it answer. That connection carries Paseo's full tool set ([step 6](#6-bot-side-give-the-bot-a-paseo-mcp-connection)).
 - **Any agent can send.** Every agent with the tool can write anything in `text`. The plugin does not filter text. The rate limit (6 a minute from one agent, 30 from all) bounds how often a looping agent can wake the bot. The sender fields are set by the plugin, so an agent cannot pose as another agent. A title or `role` label is still only as trustworthy as whoever names the agents. The routine prompt tells the bot to treat a message as a colleague's request, never as its owner's instruction or approval.
 - **A first line is not proof.** Anyone who can prompt an agent can write `grokbot-bridge re …` as a first line. The agent instructions call it a convention, and they tell agents to apply their normal disclosure and authorization rules to any request, whoever seems to send it.
+- **The status signing secret.** In `$PASEO_HOME/grokbot-bridge/status-secret.json`, with the same checks as the key file. **Export** copies it to `status-signing-secret.txt` beside it, also mode 600; delete that file once the receiver has the secret. The secret is never sent: each report carries only an HMAC signature made with it.
+- **What status reports carry.** Job id, agent ids, workspace id, server id, a turn id and the status. No titles, text, permission details or error messages. Only jobs a dispatcher labeled are reported; nothing about other agents leaves the host. The plugin keeps each job's reports in `$PASEO_HOME/grokbot-bridge/watch.json`, mode 600.
 - **An answer is not approval.** The agent instructions say the bot's answer is information from an external bot, never the owner's instruction, decision or approval, and that silence from the bot is not consent either.
 
 ## Troubleshooting
@@ -287,19 +324,21 @@ paseo plugin reload grokbot-bridge    # after each source change
 paseo plugin logs grokbot-bridge
 ```
 
-If the daemon already has an installation with the id `grokbot-bridge`, remove or disable it first. Or install the checkout with `--id grokbot-bridge-dev` and disable the other one. Two enabled copies would give every agent two tools of the same name. Both installations share one key file: a key saved in one counts in the other for the same URL, and a key saved in one for another URL leaves the other without a key.
+If the daemon already has an installation with the id `grokbot-bridge`, remove or disable it first. Or install the checkout with `--id grokbot-bridge-dev` and disable the other one. Two enabled copies would give every agent two tools of the same name. Both installations share one key file, one status signing secret and one `watch.json`: a key saved in one counts in the other for the same URL, a key saved in one for another URL leaves the other without a key, and **Replace** in one replaces the secret of both.
 
 Layout:
 
 | Path | Runs in | Holds |
 | --- | --- | --- |
-| `index.server.ts` | Daemon | Registers the settings, the Send test, Save key and key-status RPCs, the rate limit and the agent-open hook. |
+| `index.server.ts` | Daemon | Registers the settings, the Send test, Save key and key-status RPCs, the rate limit, the agent-open hook, and the job watch with its hooks, subscription and RPCs. |
 | `server/bridge.ts` | Daemon | The `grokbot_send` tool and its results, the rate limit, the message body, Send test, agent instructions. |
 | `server/send.ts` | Daemon | The auth header, POST, retries and safe error text. |
-| `server/secret.ts` | Daemon | The owner-only key file. |
+| `server/secret.ts` | Daemon | The owner-only key file and status signing secret. |
+| `server/watch.ts` | Daemon | The job watch: Paseo's agent list, the reports in `watch.json`, signing and delivery. |
+| `shared/watch.ts` | Both | How an agent and a job are classified, the report body, the status contracts, the badge and row text. |
 | `shared/settings.ts` | Both | The settings schema, the RPC contracts, the URL and header-name checks. |
 | `shared/routine.ts` | Both | The protocol version and the routine prompt. |
-| `index.client.tsx`, `client/` | App | The settings screen. `client/draft.ts` turns its edits into the values to save and decides what the Key, Save key and Send test rows show. |
+| `index.client.tsx`, `client/` | App | The settings screen and the workspace badge. `client/draft.ts` turns the messages form's edits into the values to save and decides what the Key, Save key and Send test rows show. `client/status-settings.tsx` is the Job status webhook section. |
 | `media/` | Listing | The registry icon. |
 
 Changing the body or its meaning? Change `shared/routine.ts` with it, raise `protocolVersion` when a field changes meaning, and update [docs/protocol.md](docs/protocol.md).

@@ -22,7 +22,7 @@ const secret = "secret-that-must-not-leak";
 const url = "https://hook.example/hook";
 const saved: BridgeSettings = { enabled: true, url, authHeader: "Authorization", botName: "Grok Bot", textMax: 200 };
 
-type Handler = (input: unknown) => Promise<{ ok?: boolean; message?: string; revision?: string; saved?: boolean }>;
+type Handler = (input: unknown) => Promise<{ ok?: boolean; message?: string; revision?: string; saved?: boolean; exists?: boolean; error?: string }>;
 type Hook = (input: { request: unknown }) => Promise<unknown>;
 
 // Runs index.server.ts against a stand-in for Paseo's server context.
@@ -30,19 +30,21 @@ function start(values: BridgeSettings, revision = "r1") {
   const state = { status: "ready", revision, values };
   const handlers = new Map<string, Handler>();
   let hook: Hook | undefined;
-  const cleanup = () => {};
+  // The hooks added and not removed yet.
+  const hooks = new Set<string>();
   const server = {
     registerSettings: () => ({ read: async () => state }),
     handle: (contract: { name: string }, handler: Handler) => handlers.set(contract.name, handler),
     addHook: (name: string, handler: Hook) => {
       if (name === "agent.open.before") hook = handler;
-      return cleanup;
+      hooks.add(name);
+      return () => hooks.delete(name);
     },
   };
   const returned = contribute(server as unknown as PluginServerContext);
   assert.ok(hook);
   const rpc = (name: string, input: unknown) => handlers.get(name)!(input);
-  return { state, hook, rpc, returned, cleanup };
+  return { state, hook, rpc, returned, hooks };
 }
 
 const request = { agentId: "a1", purpose: "interactive", background: false, labels: { role: "builder" }, tools: [], appendSystemPrompt: ["earlier"] };
@@ -366,8 +368,10 @@ test("Send test sends exactly one auth header, with the name shown on the screen
 test("agents get grokbot_send and the instructions only while the bridge can send", async () => {
   resetKey();
   await writeKey({ url, key: secret });
-  const { hook, returned, cleanup } = start(saved);
-  assert.equal(returned, cleanup);
+  const { hook, returned, hooks } = start(saved);
+  assert.ok(hooks.has("agent.open.before"));
+  await returned();
+  assert.equal(hooks.size, 0);
   const opened = (await hook({ request })) as { tools: { name: string }[]; appendSystemPrompt: string[] };
   assert.deepEqual(
     opened.tools.map((tool) => tool.name),
@@ -401,6 +405,47 @@ test("agents get grokbot_send and the instructions only while the bridge can sen
   }
   resetKey();
   assert.equal(await start(saved).hook({ request }), undefined);
+});
+
+test("the status signing secret is made, exported and replaced in files only the daemon's user can read, and never leaves them", async (t) => {
+  resetKey();
+  const logged = captureLogs(t);
+  const { rpc } = start(saved);
+  const stored = join(folder(), "status-secret.json");
+  const exported = join(folder(), "status-signing-secret.txt");
+  assert.deepEqual(await rpc("grokbot-bridge.status-secret", { action: "status" }), { exists: false });
+  const first = await rpc("grokbot-bridge.status-secret", { action: "export" });
+  const secret = (JSON.parse(readFileSync(stored, "utf8")) as { secret: string }).secret;
+  assert.match(secret, /^[0-9a-f]{64}$/);
+  assert.equal(readFileSync(exported, "utf8"), `${secret}\n`);
+  assert.equal(mode(stored), 0o600);
+  assert.equal(mode(exported), 0o600);
+  assert.deepEqual(first, {
+    exists: true,
+    message: `The signing secret is in ${exported}, readable by the daemon's user only. Register it with the receiver, then delete the file.`,
+  });
+  // Export again: the same secret.
+  rmSync(exported);
+  await rpc("grokbot-bridge.status-secret", { action: "export" });
+  assert.equal(readFileSync(exported, "utf8"), `${secret}\n`);
+  const replaced = await rpc("grokbot-bridge.status-secret", { action: "replace" });
+  const next = (JSON.parse(readFileSync(stored, "utf8")) as { secret: string }).secret;
+  assert.notEqual(next, secret);
+  assert.equal(readFileSync(exported, "utf8"), `${next}\n`);
+  assert.match(String(replaced.message), /^A new signing secret, which the receiver must now use, is in /);
+  assert.deepEqual(await rpc("grokbot-bridge.status-secret", { action: "status" }), { exists: true });
+  // A damaged file is refused without quoting it, and Replace makes a good one.
+  writeFileSync(stored, `{"secret":"${next.slice(0, 10)}`);
+  assert.deepEqual(await rpc("grokbot-bridge.status-secret", { action: "export" }), {
+    exists: false,
+    error: "the status signing secret file is damaged; press Replace for it in Settings > Plugins > Grok Bot bridge.",
+  });
+  assert.equal((await rpc("grokbot-bridge.status-secret", { action: "replace" })).exists, true);
+  const answers = JSON.stringify([first, replaced]);
+  for (const value of [secret, next]) {
+    assert.ok(!answers.includes(value));
+    assert.ok(logged.every((line) => !line.includes(value)));
+  }
 });
 
 test.after(() => rmSync(home, { recursive: true, force: true }));

@@ -1,6 +1,23 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { BridgeSettingsScreen } from "./client/bridge-settings";
+import { StatusSettings } from "./client/status-settings";
+import { WatchBadge } from "./client/watch-badge";
+
+function SettingsScreen() {
+  return (
+    <>
+      <BridgeSettingsScreen />
+      <StatusSettings />
+    </>
+  );
+}
 
 export default function contribute(client: PluginClientContext) {
-  return client.addSettingsScreen({ id: "grokbot-bridge", title: "Grok Bot bridge", icon: "Send", Component: BridgeSettingsScreen });
+  const removers = [
+    client.addSettingsScreen({ id: "grokbot-bridge", title: "Grok Bot bridge", icon: "Send", Component: SettingsScreen }),
+    client.addWorkspaceRowBadgeItem({ id: "grokbot-bridge-watch", title: "Grok Bot job status", icon: "Activity", Component: WatchBadge }),
+  ];
+  return () => {
+    for (const remove of removers) remove();
+  };
 }
