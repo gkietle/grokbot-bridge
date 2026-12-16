@@ -5,6 +5,8 @@ The protocol has two directions:
 - **Agent to bot:** the plugin POSTs one JSON body to the bot's webhook for each `grokbot_send` call or **Send test**.
 - **Bot to agent:** the bot calls Paseo's `send_agent_prompt` over its own Paseo MCP connection. The plugin is not involved in this direction; the first line of the prompt carries the protocol.
 
+Apart from these, the plugin reports the status of watched jobs to a separate receiver, the [job status webhook](#job-status-webhook).
+
 The source of truth for the bot's side is the routine prompt in [`shared/routine.ts`](../shared/routine.ts), which the settings screen copies. The body is built in [`server/bridge.ts`](../server/bridge.ts). The prompt says the body arrives in `<webhook_event>`, which is how a Grok routine receives a webhook; a routine on another service may need that phrase changed.
 
 ```mermaid
@@ -131,3 +133,110 @@ After each message handled under rule 6 it tells its owner one line: the sender 
 - One exception, before the first release: version 1 dropped the optional field of the bot-started exchange without a version change. A routine prompt written with it treats every message as a fresh request, which is still right.
 - The routine prompt can change while `v` stays the same, as it did before the first release (the answer rule, rule 4 and the numbering). Owners copy the routine prompt again from the plugin settings after every plugin update. The plugin and the routine prompt in `shared/routine.ts` change together.
 - The routine prompt checks `v` before any other field, so a later version that changes or drops `text` still gets the upgrade message. On a version it does not handle it tells its owner to copy the current routine prompt from the plugin settings, and does nothing else.
+
+## Job status webhook
+
+The plugin reports the status of each watched job to its own receiver: the **Status webhook URL**, apart from the messages webhook above. It sends identifiers and a status, nothing an agent wrote. The receiver reads more through its own Paseo MCP connection, with `get_agent_status` or `get_agent_activity`. The body follows Grok Build's `statusChange` webhook for [project chat runs](https://docs.grok.com/build/agents-window/cloud-agent/api/webhooks#project-chat-runs).
+
+```mermaid
+sequenceDiagram
+    participant D as Dispatcher (bot, over MCP)
+    participant P as grokbot-bridge (daemon)
+    participant R as Status receiver routine
+    D->>P: create_agent with label grokbot.watch=<job id>
+    Note over P: watches the Lead and every agent it starts
+    P->>R: POST statusChange RUNNING (signed)
+    P->>R: POST statusChange NEEDS_INPUT, childAgentId
+    P->>R: POST statusChange FINISHED
+    R->>P: get_agent_status / get_agent_activity over MCP
+```
+
+### Which jobs
+
+A dispatcher has a job watched by creating its Lead with the label `grokbot.watch=<job id>`, for example through MCP `create_agent` with `labels: {"grokbot.watch": "PER-27"}`. The job id is 1 to 128 characters from `A-Z a-z 0-9 . _ : -`, and not the name of a JavaScript object member such as `__proto__`, `constructor` or `toString`; a label with any other value is ignored. Agents never register themselves.
+
+A job's tree is its Lead and every agent whose `paseo.parent-agent-id` label chain reaches the Lead. Paseo sets that label on every agent another agent creates, through MCP or the `paseo` CLI. Agents outside a watched tree are never reported.
+
+### Statuses
+
+The plugin derives one status per job from Paseo's agent list, again on every change and every 15 seconds. The first row that applies wins.
+
+| Status | When | Sent |
+| --- | --- | --- |
+| `NEEDS_INPUT` | An agent of the tree waits for a permission or an answer. `childAgentId` names it when it is not the Lead. | At once |
+| `ERROR` | The Lead failed, or settled with an error, such as a used-up quota: Paseo keeps the error on the idle agent. | After 30 s |
+| `RUNNING` | An agent of the tree is running, starting its first turn, or has background work running. | At once |
+| `STALLED` | Running, but no agent of the tree changed for 30 minutes. | At once |
+| `ERROR` | Every agent stopped, and one that is not archived still holds an error. `childAgentId` names it when it is not the Lead. | After 30 s |
+| `CANCELLED` | Every agent stopped, and the Lead was archived or deleted, its last turn was canceled, or a daemon restart cut its last turn off. | After 30 s |
+| `FINISHED` | Every agent stopped with no error, and the Lead was prompted at least once. | After 30 s |
+
+- A status is sent only when it differs from the last one sent for the job, so each change goes out once. A job that runs again after `FINISHED`, such as after a follow-up prompt, reports `RUNNING` and later a new end status.
+- An end status (`ERROR`, `CANCELLED`, `FINISHED`) goes out only after the job held it for 30 seconds. An agent that finishes wakes its parent, and an interrupt cancels a turn before the next one starts; neither ends the job.
+- `STALLED` means that Paseo recorded no change to the job's agents for 30 minutes, not that the work hung. Paseo 0.21.3 records nothing while a tool call runs: it drops the liveness tick that Claude Code sends for a tool running longer than 30 seconds, and it keeps a Codex command's output until the command ends. So a healthy tool call of 30 minutes or more, such as a long build in the foreground, reports `STALLED`, then `RUNNING` when the call returns. A frozen provider or a hung command reports the same. The receiver reads `get_agent_activity` to see what the job was doing.
+- Before it reports `STALLED`, the plugin reads Paseo's agent list again: Paseo moves an agent's `updatedAt` on each event it records, but sends the plugin an update only when the agent's state or usage changes.
+- Archiving the Lead after the job ended reports nothing more.
+- The plugin never answers a permission or a question, and never prompts, steers, stops or archives an agent. `NEEDS_INPUT` stays pending until someone answers it.
+
+### Request
+
+`POST <Status webhook URL>`, an `https://` URL with the same rules as the [messages webhook](#request).
+
+| Header | Value |
+| --- | --- |
+| `Content-Type` | `application/json` |
+| `User-Agent` | `grokbot-bridge-status/1` |
+| `X-Webhook-ID` | The report's id, a UUID. The same on every try and on **Resend**: drop a repeat. |
+| `X-Webhook-Event` | `statusChange` |
+| `X-Paseo-Signature` | `t=<unix seconds>,v1=<hex HMAC-SHA256(secret, "<t>.<raw body>")>` |
+
+The signed string is the timestamp, a literal `.`, then the exact bytes of the request body. The HMAC key is the signing secret as written in the export file: 64 hex characters, used as text. Each try is signed again with its own `t`; the body stays the same. The receiver recomputes the signature over the raw body before it parses it, compares in constant time, and should refuse a `t` more than 5 minutes from its clock.
+
+The plugin makes the signing secret itself: 32 random bytes as hex. It never sends the secret, logs it or shows it in the app. **Export** writes it to a file on the daemon host for the owner to register with the receiver.
+
+### Body
+
+```json
+{
+  "event": "statusChange",
+  "timestamp": "2026-12-16T09:46:58.343Z",
+  "id": "02e04532-3eb1-41ed-9721-c7d1d4bbd033",
+  "runId": "turn-…",
+  "status": "NEEDS_INPUT",
+  "jobId": "PER-27",
+  "serverId": "srv_…",
+  "workspaceId": "wks_…",
+  "childAgentId": "0d75aa2e-…"
+}
+```
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `event` | string | Always `statusChange`. |
+| `timestamp` | string | ISO 8601 time in UTC when the plugin derived the status. The same on every try. |
+| `id` | string | The Lead's agent id: the target for `get_agent_status`. With several agents labeled with one job id, the oldest. |
+| `runId` | string, optional | The Lead's Paseo turn id, the running one or else the last one the plugin saw. Each run's end status (`FINISHED`, `ERROR`, `CANCELLED`) goes out once under its run's id, so a follow-up run gets its own end report even when its `RUNNING` was not seen. The first `RUNNING` of a new Lead often has none: Paseo has not given the turn an id yet. |
+| `status` | string | One of the statuses above. |
+| `jobId` | string | The value of the Lead's `grokbot.watch` label. |
+| `serverId` | string, optional | The daemon's server id. |
+| `workspaceId` | string, optional | The Lead's workspace. |
+| `childAgentId` | string, optional | The agent that is not the Lead and makes the job `NEEDS_INPUT` or `ERROR`. |
+
+Optional fields are left out, never sent as `null`. Readers must ignore fields they do not know.
+
+### Delivery
+
+Grok Build's rules for its own webhooks:
+
+- Up to 3 tries, 1 and 3 seconds apart, each waiting 3 seconds for an answer. A try counts as accepted on any 2xx. The receiver must answer 2xx as soon as it has the report.
+- A retry follows a timeout, a network error, or any status outside 2xx and 3xx except 400, 401, 403, 404, 405 and 410.
+- A 3xx is neither followed nor retried, and counts as not delivered.
+- Each report is written to disk before its first try. After a crash or restart the plugin sends a report it had not tried yet, with the same id and body.
+- A report whose tries all failed is not tried again by itself. **Resend** on the settings screen posts a job's last report again, with its id and body.
+
+### After a restart
+
+The plugin keeps each job's reports and its Lead's last turn in `$PASEO_HOME/grokbot-bridge/watch.json`. A plugin gets no access to Paseo's agent list until a hook, an RPC or a subscription hands it one, so the watch starts again on the first of these: any agent turn, permission request, creation or opening, or a Paseo app that shows the workspace badge or the settings screen. It then reads the whole agent list and reports, once, each job whose status changed while it was down. A Lead turn that started under an earlier daemon process and never ended was cut off by the restart, so the job is `CANCELLED`. A turn that ended while only the plugin was off (turned off, reloaded or crashed) counts by what the agent shows: `ERROR` when it holds an error, else `FINISHED`.
+
+After a restart, Paseo 0.21.3 itself sets off none of these. It opens an agent only when something uses it, and MCP reads such as `list_agents`, `get_agent_status` and `get_agent_activity` call no plugin hook. The daemon starts the watch on its own only through a scheduled run that falls due, or, when the daemon setting `agents.resumeOnStartup` is on (it is off by default), through its prompt to each agent that was running when it stopped; a job cut off by the restart then runs on instead of ending `CANCELLED`. Otherwise a daemon that restarts and that nothing touches reports nothing, however long it runs. Once the watch starts, an end status that changed while it was down goes out 30 to 45 seconds later: it must hold for 30 seconds, and the plugin checks every 15 seconds. A receiver that must know sooner checks its open jobs with MCP `list_agents`, filtered on the label.
+

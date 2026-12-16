@@ -154,3 +154,18 @@ test("a failed POST says whether the webhook refused it and the last HTTP status
     return true;
   });
 });
+
+test("headers given as a function are built again for each try, and a caller can choose which statuses are retried", async () => {
+  const flaky = await webhook([429, 200]);
+  try {
+    let built = 0;
+    const headers = () => ({ "Content-Type": "application/json", "X-Try": String(++built) });
+    assert.equal(await postWebhook({ url: flaky.url, headers }, "{}", undefined, [1, 1], (status) => status === 429), 2);
+    assert.deepEqual(
+      flaky.got.map((got) => got.headers["x-try"]),
+      ["1", "2"],
+    );
+  } finally {
+    flaky.close();
+  }
+});
