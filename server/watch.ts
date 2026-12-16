@@ -89,7 +89,7 @@ export function createWatcher(deps: WatchDeps) {
   let store: Stored = { v: 1, jobs: {}, turns: {} };
   let agents = new Map<string, AgentFacts>();
   // The list being read again, with the updates that arrive meanwhile: newer than the pages read.
-  let reloading: { agents: Map<string, AgentFacts>; removed: Set<string> } | null = null;
+  let reloading: Collected | null = null;
   let paseo: Paseo | null = null;
   // The whole list has been read at least once: a Lead missing from it is gone.
   let seeded = false;
@@ -163,17 +163,27 @@ export function createWatcher(deps: WatchDeps) {
     if (!api || refreshing) return;
     refreshing = true;
     const readAt = now();
+    // Collect the updates from the moment the read is asked for: its page may be older than they are.
+    const next = collect();
     api.agents
       .list({ ...listing, page: { limit: pageSize } })
-      .then((page) => reload(api, page as Page, readAt))
-      .catch((error) => console.error(`${prefix}: job status: the agent list could not be read: ${reasonOf(error)}`))
+      .then((page) => reload(api, page as Page, readAt, next))
+      .catch((error) => {
+        if (reloading === next) reloading = null;
+        console.error(`${prefix}: job status: the agent list could not be read: ${reasonOf(error)}`);
+      })
       .finally(() => (refreshing = false));
   }
 
   type Page = { entries: { agent: unknown }[]; pageInfo?: { nextCursor?: string | null } };
-  async function reload(api: Paseo, page: Page, readAt: number): Promise<void> {
+  type Collected = { agents: Map<string, AgentFacts>; removed: Set<string> };
+  function collect(): Collected {
     const next = { agents: new Map<string, AgentFacts>(), removed: new Set<string>() };
     reloading = next;
+    return next;
+  }
+
+  async function reload(api: Paseo, page: Page, readAt: number, next = collect()): Promise<void> {
     const keep = (entries: Page["entries"]) => {
       for (const { agent } of entries) {
         const facts = factsOf(agent);

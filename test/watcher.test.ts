@@ -17,7 +17,9 @@ test.after(() => rmSync(folder, { recursive: true, force: true }));
 
 // Paseo as the watcher sees it: the agent list and an agent's address. Reaching for anything else,
 // such as answering a permission or prompting an agent, is recorded and fails the test.
-function fakePaseo(agents: Record<string, unknown>[]) {
+// `held`: a read of the list without a subscription answers with the list as it was when asked,
+// once `held` settles.
+function fakePaseo(agents: Record<string, unknown>[], held?: Promise<void>) {
   const misuse: string[] = [];
   let observer: { update(message: unknown): void } | undefined;
   const only = <T extends object>(name: string, value: T): T =>
@@ -32,7 +34,11 @@ function fakePaseo(agents: Record<string, unknown>[]) {
   const api = only("paseo", {
     agents: only("paseo.agents", {
       list: async (options: { subscribe?: object }) => {
-        if (!options.subscribe) return page();
+        if (!options.subscribe) {
+          const asked = page();
+          await held;
+          return asked;
+        }
         return {
           ...page(),
           subscription: {
@@ -138,6 +144,27 @@ test("each job status reaches the webhook once, signed, with identifiers only, a
   assert.ok(hook.got.every(verified));
   assert.equal(new Set(hook.got.map((post) => post.headers["x-webhook-id"])).size, 4);
   assert.deepEqual(paseo.misuse, []);
+});
+
+test("an update that arrives while the list is read again is not undone by the older page", async (t) => {
+  const hook = httpsWebhook(t, [200]);
+  const { watcher, advance } = watcherFor(t);
+  let answer = () => {};
+  const paseo = fakePaseo([lead({ status: "running" })], new Promise<void>((resolve) => (answer = resolve)));
+  watcher.attach(paseo.api);
+  await until(() => hook.got.length === 1, "RUNNING");
+  // 30 min without an update: the watcher reads the list again before it reports STALLED.
+  advance(stalledMs);
+  watcher.evaluate();
+  // While that read is under way, the Lead ends its turn.
+  watcher.turn("lead", { turnId: "turn-1", state: "completed" });
+  paseo.upsert(lead({ updatedAt: iso(t0 + stalledMs) }));
+  answer();
+  await quiet();
+  advance(settleMs);
+  watcher.evaluate();
+  await until(() => hook.got.length === 2, "the end of the job");
+  assert.deepEqual(statuses(hook.got), ["RUNNING", "FINISHED"]);
 });
 
 test("a follow-up run that starts and ends between two looks still gets one FINISHED, with its own runId", async (t) => {
