@@ -43,8 +43,8 @@ export type AgentFacts = {
   // Archived, or gone from Paseo's list of agents.
   archived: boolean;
   activeTurnId: string | null;
-  // The agent was prompted at least once.
-  hasRun: boolean;
+  // The daemon recorded a person's prompt. A prompt from another agent leaves lastUserMessageAt unset.
+  userPrompted: boolean;
   state: AgentState;
 };
 
@@ -100,7 +100,7 @@ export function factsOf(raw: unknown): AgentFacts | null {
     updatedAt: time(agent.updatedAt),
     archived: !!agent.archivedAt,
     activeTurnId: agent.activeTurn?.turnId ?? null,
-    hasRun: !!agent.lastUserMessageAt,
+    userPrompted: !!agent.lastUserMessageAt,
     state: stateOf(agent),
   };
 }
@@ -145,7 +145,9 @@ export function deriveJob(roots: AgentFacts[], tree: AgentFacts[], turnOf: (agen
   const turns = roots.map((root) => turnOf(root.id)?.state);
   if (turns.includes("failed")) return { status: "ERROR", childAgentId: null };
   if (turns.includes("canceled")) return { status: "CANCELLED", childAgentId: null };
-  return roots.every((root) => root.hasRun) ? { status: "FINISHED", childAgentId: null } : null;
+  // A Lead has run once the turn hooks saw a turn of it, whoever prompted it, or the daemon recorded
+  // a person's prompt before the watch began.
+  return roots.every((root, index) => turns[index] !== undefined || root.userPrompted) ? { status: "FINISHED", childAgentId: null } : null;
 }
 
 // The body of one report, modeled on Grok Build's statusChange webhook for project chat runs:
