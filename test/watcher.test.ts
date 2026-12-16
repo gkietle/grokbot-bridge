@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { createWatcher } from "../server/watch.ts";
-import { type JobView, settleMs } from "../shared/watch.ts";
+import { type JobView, settleMs, stalledMs } from "../shared/watch.ts";
 import { iso, snapshot, t0 } from "./agents.ts";
 import { httpsWebhook } from "./webhook.ts";
 
@@ -157,6 +157,27 @@ test("a child that wakes its Lead within the settle time does not make the job F
   watcher.evaluate();
   await quiet();
   assert.deepEqual(statuses(hook.got), ["RUNNING"]);
+});
+
+test("STALLED goes out once, and only when Paseo's own agent list shows no change for 30 minutes", async (t) => {
+  const hook = httpsWebhook(t, [200]);
+  const { watcher, advance } = watcherFor(t);
+  const listed = [lead({ status: "running" })];
+  watcher.attach(fakePaseo(listed).api);
+  await until(() => hook.got.length === 1, "RUNNING");
+  // Paseo moves updatedAt on a timeline event without sending an update: only a new read sees it.
+  listed[0] = lead({ status: "running", updatedAt: iso(t0 + 20 * 60_000) });
+  advance(stalledMs);
+  watcher.evaluate();
+  await quiet();
+  assert.deepEqual(statuses(hook.got), ["RUNNING"]);
+  // Nothing changes for 30 minutes after that.
+  advance(20 * 60_000);
+  watcher.evaluate();
+  await until(() => hook.got.length === 2, "STALLED");
+  watcher.evaluate();
+  await quiet();
+  assert.deepEqual(statuses(hook.got), ["RUNNING", "STALLED"]);
 });
 
 test("unlabeled agents never produce a report", async (t) => {
