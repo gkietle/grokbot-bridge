@@ -1,0 +1,14 @@
+{
+  "id": "e39efa72-e88c-4906-a48d-f1fbf7ae7aa4",
+  "status": "idle",
+  "labels": {
+    "grokbot.watch": "ff-gb03-ff-branch-1797432310",
+    "paseo.parent-agent-id": "f8a6341a-5b01-4d27-ac6a-4d3f1a1232c0"
+  },
+  "lastUserMessageAt": null,
+  "createdAt": "2026-12-16T14:45:10.153Z",
+  "updatedAt": "2026-12-16T14:45:11.558Z",
+  "archivedAt": null,
+  "workspaceId": "wks_3f05aeeeb033342c",
+  "cwd": "/tmp/gb03-ff-branch/work/repo"
+}

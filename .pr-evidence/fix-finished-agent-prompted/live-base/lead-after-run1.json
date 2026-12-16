@@ -1,0 +1,14 @@
+{
+  "id": "7c909b39-b3a8-4a1c-8a1b-81ac356df9e0",
+  "status": "idle",
+  "labels": {
+    "grokbot.watch": "ff-gb03-ff-base-1797431711",
+    "paseo.parent-agent-id": "c198658f-5599-40ee-a9d6-b7d4de2d0bed"
+  },
+  "lastUserMessageAt": null,
+  "createdAt": "2026-12-16T14:35:11.253Z",
+  "updatedAt": "2026-12-16T14:35:12.953Z",
+  "archivedAt": null,
+  "workspaceId": "wks_25ca3ac1b1b6e192",
+  "cwd": "/tmp/gb03-ff-base/work/repo"
+}

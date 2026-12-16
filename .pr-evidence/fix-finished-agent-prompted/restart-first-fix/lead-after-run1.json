@@ -1,0 +1,18 @@
+{
+  "id": "436d78df-5074-480c-b2e5-e1ef5672c98a",
+  "title": "rr Lead rr-gb03-rr-first-1797446353",
+  "status": "idle",
+  "activeTurn": null,
+  "labels": {
+    "grokbot.watch": "rr-gb03-rr-first-1797446353",
+    "paseo.parent-agent-id": "99d51fdf-7e7b-4a4b-bfba-b34af3f32dc3"
+  },
+  "lastUserMessageAt": null,
+  "createdAt": "2026-12-16T18:39:13.812Z",
+  "updatedAt": "2026-12-16T18:40:16.421Z",
+  "archivedAt": null,
+  "workspaceId": "wks_9afde6d5046e8453",
+  "cwd": "/tmp/gb03-rr-first/work/repo",
+  "provider": "claude",
+  "model": "claude-haiku-5-5"
+}
