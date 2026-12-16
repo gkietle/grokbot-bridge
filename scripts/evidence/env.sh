@@ -15,12 +15,13 @@ export GB03_MODEL=${GB03_MODEL:-claude/claude-haiku-5-5}
 
 # GB03_ROOT holds code (playwright-core), a CA key and the daemon home, so it must be this user's
 # own folder, closed to everyone else: under /tmp another local user could plant files in it first.
+# Make it when missing; then check it whoever made it, so a folder that appeared meanwhile fails too.
 umask 077
-if [[ -e $GB03_ROOT ]]; then
-  [[ -d $GB03_ROOT && -O $GB03_ROOT && $(stat -c %a "$GB03_ROOT") == 700 ]] || { echo "$GB03_ROOT must be a folder you own with mode 700" >&2; exit 2; }
-else
-  mkdir -p -m 700 "$GB03_ROOT"
-fi
+mkdir -m 700 "$GB03_ROOT" 2>/dev/null || true
+[[ ! -L $GB03_ROOT && -d $GB03_ROOT && -O $GB03_ROOT && $(stat -c %a "$GB03_ROOT") == 700 ]] || {
+  echo "$GB03_ROOT must be a folder you own with mode 700, not a link, in a folder that exists" >&2
+  exit 2
+}
 GB03_HOME=$GB03_ROOT/home
 GB03_LISTEN=127.0.0.1:$GB03_DAEMON_PORT
 GB03_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
