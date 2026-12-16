@@ -252,6 +252,37 @@ test("a turn that ended while only the plugin was down makes the job FINISHED, n
   assert.deepEqual(statuses(hook.got), ["RUNNING", "FINISHED"]);
 });
 
+test("a job that FINISHED while the plugin was off reports nothing more after a later daemon restart", async (t) => {
+  const hook = httpsWebhook(t, [200]);
+  const file = freshFile();
+  const before = watcherFor(t, { file });
+  before.watcher.attach(fakePaseo([lead({ status: "running" })]).api);
+  before.watcher.turn("lead", { turnId: "turn-1", state: "started" });
+  await until(() => hook.got.length === 1, "RUNNING");
+  await before.watcher.stop();
+
+  // The plugin was off while the turn ended; back on under the same daemon it reports FINISHED.
+  const back = watcherFor(t, { file });
+  back.watcher.attach(fakePaseo([lead({ status: "idle" })]).api);
+  await quiet();
+  back.advance(settleMs);
+  back.watcher.evaluate();
+  await until(() => hook.got.length === 2, "FINISHED");
+  await back.watcher.stop();
+
+  // A later daemon restart finds the Lead closed: the job ended long ago, nothing was cut off.
+  const after = watcherFor(t, { file, daemon: 2 });
+  after.watcher.attach(fakePaseo([lead({ status: "closed" })]).api);
+  await quiet();
+  after.advance(settleMs);
+  after.watcher.evaluate();
+  await quiet();
+  after.advance(settleMs);
+  after.watcher.evaluate();
+  await quiet();
+  assert.deepEqual(statuses(hook.got), ["RUNNING", "FINISHED"]);
+});
+
 test("a Lead with a used-up quota found after a restart makes the job ERROR, not FINISHED", async (t) => {
   const hook = httpsWebhook(t, [200]);
   const { watcher, advance } = watcherFor(t);

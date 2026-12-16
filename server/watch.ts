@@ -266,6 +266,12 @@ export function createWatcher(deps: WatchDeps) {
         continue;
       }
       candidates.delete(jobId);
+      // An end status held for 30 s means every Lead stopped: a turn still marked started ended while
+      // the plugin was off. Mark it ended, or a later daemon restart would count it as cut off. How it
+      // ended stays with what the agent shows.
+      if (settled.has(derived.status)) {
+        for (const root of leads) if (store.turns[root.id]?.state === "started") store.turns[root.id].state = "completed";
+      }
       const body = statusBody({
         timestamp: new Date(at).toISOString(),
         id: lead.id,
