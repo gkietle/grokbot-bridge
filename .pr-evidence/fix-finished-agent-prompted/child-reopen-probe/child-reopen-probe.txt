@@ -1,0 +1,20 @@
+code=9771e02 (server/watch.ts shared/watch.ts at 9771e02) tests=probe /tmp/gb03-ff/tests/child-reopen-probe.test.ts (helpers from test/ at 9771e02) cmd='node --test test/zz-child-reopen-probe.test.ts' exit=0
+PROBE user-prompted Lead | before restart: [["RUNNING","turn-1"],["FINISHED","turn-1"]] | all: [["RUNNING","turn-1"],["FINISHED","turn-1"],["RUNNING","turn-1"],["FINISHED","turn-1"]] | misuse: []
+PROBE agent-prompted Lead | before restart: [["RUNNING","turn-1"],["FINISHED","turn-1"]] | all: [["RUNNING","turn-1"],["FINISHED","turn-1"],["RUNNING","turn-1"],["FINISHED","turn-1"]] | misuse: []
+ℹ tests 2
+ℹ pass 2
+ℹ fail 0
+
+code=4a05278 (server/watch.ts shared/watch.ts at 4a05278) tests=probe /tmp/gb03-ff/tests/child-reopen-probe.test.ts (helpers from test/ at 9771e02) cmd='node --test test/zz-child-reopen-probe.test.ts' exit=0
+PROBE user-prompted Lead | before restart: [["RUNNING","turn-1"],["FINISHED","turn-1"]] | all: [["RUNNING","turn-1"],["FINISHED","turn-1"],["RUNNING","turn-1"],["FINISHED","turn-1"]] | misuse: []
+PROBE agent-prompted Lead | before restart: [["RUNNING","turn-1"]] | all: [["RUNNING","turn-1"]] | misuse: []
+ℹ tests 2
+ℹ pass 2
+ℹ fail 0
+
+
+cause check, not a fix: code=9771e02 with server/watch.ts save() edited in /tmp to write every agent's turns (filter removed), then restored; cmd='node --test test/zz-child-reopen-probe.test.ts' (exit not captured: piped through grep; pass/fail counts below)
+PROBE user-prompted Lead | before restart: [["RUNNING","turn-1"],["FINISHED","turn-1"]] | all: [["RUNNING","turn-1"],["FINISHED","turn-1"]] | misuse: []
+PROBE agent-prompted Lead | before restart: [["RUNNING","turn-1"],["FINISHED","turn-1"]] | all: [["RUNNING","turn-1"],["FINISHED","turn-1"]] | misuse: []
+ℹ pass 2
+ℹ fail 0

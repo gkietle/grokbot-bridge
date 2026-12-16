@@ -224,7 +224,7 @@ export function createWatcher(deps: WatchDeps) {
     evaluate();
   }
 
-  // A turn of any agent: kept for every agent, written to disk for Leads.
+  // A turn of any agent: written to disk at once for a Lead, with the next write for any other.
   function turn(agentId: string, value: Turn): void {
     store.turns[agentId] = { ...value, daemon };
     if (Object.values(store.jobs).some((job) => job.leadIds.includes(agentId))) void run(save);
@@ -310,7 +310,7 @@ export function createWatcher(deps: WatchDeps) {
   }
 
   function gone(id: string, job: Job): AgentFacts {
-    return { id, parentId: null, jobId: null, title: job.title, workspaceId: job.workspaceId, createdAt: 0, updatedAt: 0, archived: true, activeTurnId: null, hasRun: true, state: "stopped" };
+    return { id, parentId: null, jobId: null, title: job.title, workspaceId: job.workspaceId, createdAt: 0, updatedAt: 0, archived: true, activeTurnId: null, userPrompted: true, state: "stopped", reopened: null };
   }
 
   function serverIdOf(agentId: string): string | null {
@@ -357,8 +357,10 @@ export function createWatcher(deps: WatchDeps) {
   }
 
   async function save(): Promise<void> {
+    // After a restart a turn record is what tells an agent the daemon reopens from a new one, Leads
+    // and their children alike. Kept for every agent still listed, and all of them until the list is read.
     const leads = new Set(Object.values(store.jobs).flatMap((job) => job.leadIds));
-    const turns = Object.fromEntries(Object.entries(store.turns).filter(([id]) => leads.has(id)));
+    const turns = Object.fromEntries(Object.entries(store.turns).filter(([id]) => !seeded || leads.has(id) || agents.has(id)));
     await mkdir(dirname(deps.file), { recursive: true, mode: 0o700 });
     const temporary = `${deps.file}.${randomUUID()}.tmp`;
     try {

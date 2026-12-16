@@ -43,9 +43,12 @@ export type AgentFacts = {
   // Archived, or gone from Paseo's list of agents.
   archived: boolean;
   activeTurnId: string | null;
-  // The agent was prompted at least once.
-  hasRun: boolean;
+  // The daemon recorded a person's prompt. A prompt from another agent leaves lastUserMessageAt unset.
+  userPrompted: boolean;
   state: AgentState;
+  // Its state if it is a stored agent the daemon reopens, when only its turns can tell: initializing
+  // with no turn and no person's prompt, like a new agent before its first turn. Null otherwise.
+  reopened: AgentState | null;
 };
 
 // The fields read from Paseo's agent snapshot; the rest is ignored.
@@ -72,11 +75,10 @@ type Snapshot = z.infer<typeof snapshot>;
 // corrections: a new agent that is still initializing is running, and an agent that settled with
 // lastError has failed, also after its error was read or the daemon restarted, since the daemon
 // keeps the error until the next turn but leaves the agent idle (a used-up Codex or Antigravity quota).
-function stateOf(agent: Snapshot): AgentState {
+function stateOf(agent: Snapshot, restoring: boolean): AgentState {
   if ((agent.pendingPermissions?.length ?? 0) > 0 || agent.attentionReason === "permission") return "needs_input";
   if (agent.status === "error" || (agent.requiresAttention === true && agent.attentionReason === "error")) return "failed";
   if (agent.status === "running" || (agent.backgroundWork?.runningCount ?? agent.backgroundWork?.count ?? 0) > 0) return "running";
-  const restoring = agent.status === "initializing" && !!agent.lastUserMessageAt && !agent.activeTurn;
   if (agent.status === "initializing" && !restoring) return "running";
   if (agent.lastError && (agent.status === "idle" || agent.status === "closed" || restoring)) return "failed";
   return "stopped";
@@ -90,6 +92,9 @@ export function factsOf(raw: unknown): AgentFacts | null {
   if (!parsed.success) return null;
   const agent = parsed.data;
   const watch = agent.labels?.[watchLabel];
+  // The daemon reopens a stored agent, as after a restart, initializing with no turn. A person's
+  // prompt shows it ran before; for an agent only other agents prompted, deriveJob asks its turns.
+  const opening = agent.status === "initializing" && !agent.activeTurn;
   return {
     id: agent.id,
     parentId: agent.labels?.[parentLabel] ?? null,
@@ -100,8 +105,9 @@ export function factsOf(raw: unknown): AgentFacts | null {
     updatedAt: time(agent.updatedAt),
     archived: !!agent.archivedAt,
     activeTurnId: agent.activeTurn?.turnId ?? null,
-    hasRun: !!agent.lastUserMessageAt,
-    state: stateOf(agent),
+    userPrompted: !!agent.lastUserMessageAt,
+    state: stateOf(agent, opening && !!agent.lastUserMessageAt),
+    reopened: opening && !agent.lastUserMessageAt ? stateOf(agent, true) : null,
   };
 }
 
@@ -132,20 +138,27 @@ export function treeOf(roots: AgentFacts[], agents: Iterable<AgentFacts>): Agent
 export function deriveJob(roots: AgentFacts[], tree: AgentFacts[], turnOf: (agentId: string) => Turn | undefined, previous: JobStatus | null, now: number): Derived | null {
   const live = tree.filter((agent) => !agent.archived);
   const childOf = (agent: AgentFacts) => (roots.includes(agent) ? null : agent.id);
-  const asking = live.find((agent) => agent.state === "needs_input");
+  // An agent the hooks saw end a turn is being reopened, not starting its first one.
+  const state = (agent: AgentFacts) => {
+    const turn = turnOf(agent.id);
+    return agent.reopened && turn && turn.state !== "started" ? agent.reopened : agent.state;
+  };
+  const asking = live.find((agent) => state(agent) === "needs_input");
   if (asking) return { status: "NEEDS_INPUT", childAgentId: childOf(asking) };
-  if (roots.some((root) => !root.archived && root.state === "failed")) return { status: "ERROR", childAgentId: null };
-  if (live.some((agent) => agent.state === "running")) {
+  if (roots.some((root) => !root.archived && state(root) === "failed")) return { status: "ERROR", childAgentId: null };
+  if (live.some((agent) => state(agent) === "running")) {
     const lastUpdate = Math.max(...live.map((agent) => agent.updatedAt));
     return { status: now - lastUpdate >= stalledMs ? "STALLED" : "RUNNING", childAgentId: null };
   }
-  const failed = live.find((agent) => agent.state === "failed");
+  const failed = live.find((agent) => state(agent) === "failed");
   if (failed) return { status: "ERROR", childAgentId: childOf(failed) };
   if (roots.some((root) => root.archived)) return previous && settled.has(previous) ? null : { status: "CANCELLED", childAgentId: null };
   const turns = roots.map((root) => turnOf(root.id)?.state);
   if (turns.includes("failed")) return { status: "ERROR", childAgentId: null };
   if (turns.includes("canceled")) return { status: "CANCELLED", childAgentId: null };
-  return roots.every((root) => root.hasRun) ? { status: "FINISHED", childAgentId: null } : null;
+  // A Lead has run once the turn hooks saw a turn of it, whoever prompted it, or the daemon recorded
+  // a person's prompt before the watch began.
+  return roots.every((root, index) => turns[index] !== undefined || root.userPrompted) ? { status: "FINISHED", childAgentId: null } : null;
 }
 
 // The body of one report, modeled on Grok Build's statusChange webhook for project chat runs:

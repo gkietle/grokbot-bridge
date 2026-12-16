@@ -1,0 +1,23 @@
+2026-12-16T18:39:10Z daemon check: 127.0.0.1:6870 2454428 (worker pid 2454428)
+2026-12-16T18:39:10Z plugin /tmp/gb03-ff-src-head @ 9771e02158ad7cad0b185e6de1092db853e94302, model claude/claude-haiku-5-5, paseo 0.21.3
+2026-12-16T18:39:11Z dispatcher 18d52933-06cf-40ce-b299-bd2128b3a007 created
+2026-12-16T18:39:13Z dispatcher idle, workspace wks_27d5bdda479edbe8
+2026-12-16T18:39:13Z Lead created with no prompt by the dispatcher: 4d22ff5b-d3d9-4754-8c6f-229d30d36915 job rr-gb03-rr-head-1797446353; receiver lines so far 0
+2026-12-16T18:40:14Z hold 60 s after create done: receiver lines 1
+2026-12-16T18:40:14Z run 1 prompt sent by the dispatcher
+2026-12-16T18:40:18Z run 1 end (Lead idle)
+2026-12-16T18:41:19Z after run 1: receiver lines 2
+2026-12-16T18:41:19Z restart: worker before 2454428
+2026-12-16T18:41:26Z restart done: action=restarted supervisor=2454381 previousWorker=2454428 worker=2466701; check 127.0.0.1:6870 2466701; NODE_EXTRA_CA_CERTS=ca.crt in new worker: 1
+2026-12-16T18:41:26Z Lead listed after restart: closed
+2026-12-16T18:41:32Z plugin settings screen opened
+2026-12-16T18:41:43Z reopen: open http://127.0.0.1:6870/h/srv_DuaIvnMOn3n6/agent/4d22ff5b-d3d9-4754-8c6f-229d30d36915; receiver lines 2
+2026-12-16T18:42:15Z reopen page: url: http://127.0.0.1:6870/h/srv_DuaIvnMOn3n6/workspace/wks_27d5bdda479edbe8
+2026-12-16T18:43:16Z after reopen + 60 s: receiver lines 2
+2026-12-16T18:43:16Z follow-up sent by the dispatcher
+2026-12-16T18:43:17Z run 2 end (Lead idle)
+2026-12-16T18:44:18Z reload grokbot-bridge
+2026-12-16T18:45:50Z secret check: the exported signing secret is in no proof file
+2026-12-16T18:45:56Z port 6870 closed
+2026-12-16T18:45:56Z port 8473 closed
+2026-12-16T18:45:56Z port 9335 closed

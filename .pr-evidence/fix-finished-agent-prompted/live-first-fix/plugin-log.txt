@@ -1,0 +1,15 @@
+2026-12-16T14:44:35.827Z [paseo] Loading plugin 
+1797432276644 Client connected via hello 
+1797432276661 Loaded plugin 
+2026-12-16T14:44:36.661Z [paseo] Plugin ready 
+2026-12-16T14:45:03.664Z grokbot-bridge: the status signing secret was exported to /tmp/gb03-ff-branch/home/grokbot-bridge/status-signing-secret.txt 
+2026-12-16T14:45:10.181Z grokbot-bridge: job ff-gb03-ff-branch-1797432310 RUNNING 26e0a3d1-1546-40c1-a7f4-ace504de0507 accepted (1 try) 
+2026-12-16T14:45:51.701Z grokbot-bridge: job ff-gb03-ff-branch-1797432310 FINISHED 7ddaa1d5-2070-4b23-bbde-299d84c2422f accepted (1 try) 
+2026-12-16T14:48:18.751Z grokbot-bridge: job ff-gb03-ff-branch-1797432310 RUNNING d73ae7fd-3d12-419e-a17e-6002f05d15f7 accepted (1 try) 
+2026-12-16T14:48:51.821Z grokbot-bridge: job ff-gb03-ff-branch-1797432310 FINISHED 1e11d096-42f5-416b-aeed-3ab2258559c7 accepted (1 try) 
+2026-12-16T14:50:26.292Z [paseo] Stopping plugin 
+2026-12-16T14:50:26.309Z [paseo] Plugin stopped 
+2026-12-16T14:50:26.309Z [paseo] Loading plugin 
+1797432627111 Client connected via hello 
+1797432627126 Loaded plugin 
+2026-12-16T14:50:27.126Z [paseo] Plugin ready 

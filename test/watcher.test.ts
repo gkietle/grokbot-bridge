@@ -213,6 +213,159 @@ test("a follow-up run that starts and ends between two looks still gets one FINI
   assert.deepEqual(reports(), [["RUNNING", "turn-1"], ["FINISHED", "turn-1"], ["FINISHED", "turn-2"]]);
 });
 
+// A Lead another agent made and prompted: the daemon sets lastUserMessageAt only for a person's
+// prompt, so it stays null in every snapshot of this Lead.
+const agentLead = (fields: Record<string, unknown> = {}) =>
+  lead({ lastUserMessageAt: null, labels: { "grokbot.watch": "PER-27", "paseo.parent-agent-id": "dispatcher" }, ...fields });
+const runs = (got: Got[]) => got.map((post) => [JSON.parse(post.body).status, JSON.parse(post.body).runId]);
+// Waits until the webhook got `count` reports, at most 2 s, and never fails: the assertion after it does.
+const upTo = async (got: Got[], count: number) => {
+  for (let waited = 0; got.length < count && waited < 2_000; waited += 10) await new Promise((resolve) => setTimeout(resolve, 10));
+};
+
+test("a Lead prompted only by another agent gets one FINISHED per run, and none again after a plugin reload", async (t) => {
+  const hook = httpsWebhook(t, [200]);
+  const file = freshFile();
+  const { watcher, advance } = watcherFor(t, { file });
+  const paseo = fakePaseo([agentLead({ status: "running", activeTurn: { turnId: "turn-1", startedAt: null } })]);
+  watcher.attach(paseo.api);
+  watcher.turn("lead", { turnId: "turn-1", state: "started" });
+  await upTo(hook.got, 1);
+  assert.deepEqual(runs(hook.got), [["RUNNING", "turn-1"]]);
+
+  watcher.turn("lead", { turnId: "turn-1", state: "completed" });
+  paseo.upsert(agentLead({ updatedAt: iso(t0 + 1) }));
+  advance(settleMs);
+  watcher.evaluate();
+  await upTo(hook.got, 2);
+  assert.deepEqual(runs(hook.got), [["RUNNING", "turn-1"], ["FINISHED", "turn-1"]]);
+
+  // The dispatcher sends a follow-up: turn-2 runs and ends.
+  watcher.turn("lead", { turnId: "turn-2", state: "started" });
+  paseo.upsert(agentLead({ status: "running", activeTurn: { turnId: "turn-2", startedAt: null }, updatedAt: iso(t0 + 2) }));
+  await upTo(hook.got, 3);
+  watcher.turn("lead", { turnId: "turn-2", state: "completed" });
+  paseo.upsert(agentLead({ updatedAt: iso(t0 + 3) }));
+  advance(settleMs);
+  watcher.evaluate();
+  await upTo(hook.got, 4);
+  advance(settleMs);
+  watcher.evaluate();
+  await quiet();
+  assert.deepEqual(runs(hook.got), [["RUNNING", "turn-1"], ["FINISHED", "turn-1"], ["RUNNING", "turn-2"], ["FINISHED", "turn-2"]]);
+
+  // The plugin reloads under the same daemon and finds the Lead idle.
+  await watcher.stop();
+  const again = watcherFor(t, { file });
+  again.watcher.attach(fakePaseo([agentLead({ updatedAt: iso(t0 + 3) })]).api);
+  await quiet();
+  again.advance(settleMs);
+  again.watcher.evaluate();
+  await quiet();
+  again.advance(settleMs);
+  again.watcher.evaluate();
+  await quiet();
+  assert.deepEqual(runs(hook.got), [["RUNNING", "turn-1"], ["FINISHED", "turn-1"], ["RUNNING", "turn-2"], ["FINISHED", "turn-2"]]);
+});
+
+test("a Lead another agent made reports nothing before its first run, then one FINISHED for that run", async (t) => {
+  const hook = httpsWebhook(t, [200]);
+  const { watcher, advance } = watcherFor(t);
+  const paseo = fakePaseo([agentLead()]);
+  watcher.attach(paseo.api);
+  await quiet();
+  advance(settleMs);
+  watcher.evaluate();
+  await quiet();
+  advance(settleMs);
+  watcher.evaluate();
+  await quiet();
+  assert.deepEqual(runs(hook.got), []);
+
+  watcher.turn("lead", { turnId: "turn-1", state: "started" });
+  paseo.upsert(agentLead({ status: "running", activeTurn: { turnId: "turn-1", startedAt: null }, updatedAt: iso(t0 + 1) }));
+  await upTo(hook.got, 1);
+  watcher.turn("lead", { turnId: "turn-1", state: "completed" });
+  paseo.upsert(agentLead({ updatedAt: iso(t0 + 2) }));
+  advance(settleMs);
+  watcher.evaluate();
+  await upTo(hook.got, 2);
+  advance(settleMs);
+  watcher.evaluate();
+  await quiet();
+  assert.deepEqual(runs(hook.got), [["RUNNING", "turn-1"], ["FINISHED", "turn-1"]]);
+});
+
+test("a FINISHED Lead prompted only by another agent that the daemon reopens after a restart reports nothing again", async (t) => {
+  const hook = httpsWebhook(t, [200]);
+  const file = freshFile();
+  const before = watcherFor(t, { file });
+  const paseo = fakePaseo([agentLead({ status: "running", activeTurn: { turnId: "turn-1", startedAt: null } })]);
+  before.watcher.attach(paseo.api);
+  before.watcher.turn("lead", { turnId: "turn-1", state: "started" });
+  await upTo(hook.got, 1);
+  before.watcher.turn("lead", { turnId: "turn-1", state: "completed" });
+  paseo.upsert(agentLead({ updatedAt: iso(t0 + 1) }));
+  before.advance(settleMs);
+  before.watcher.evaluate();
+  await upTo(hook.got, 2);
+  await before.watcher.stop();
+
+  // After a daemon restart the Lead is listed closed; reopening it with no prompt shows it
+  // initializing with no turn, then idle.
+  const after = watcherFor(t, { file, daemon: 2 });
+  const reopened = fakePaseo([agentLead({ status: "closed", updatedAt: iso(t0 + 1) })]);
+  after.watcher.attach(reopened.api);
+  await quiet();
+  reopened.upsert(agentLead({ status: "initializing", updatedAt: iso(t0 + 2) }));
+  await quiet();
+  reopened.upsert(agentLead({ updatedAt: iso(t0 + 3) }));
+  after.advance(settleMs);
+  after.watcher.evaluate();
+  await quiet();
+  after.advance(settleMs);
+  after.watcher.evaluate();
+  await quiet();
+  assert.deepEqual(runs(hook.got), [["RUNNING", "turn-1"], ["FINISHED", "turn-1"]]);
+});
+
+test("a child the daemon reopens after a restart sends no second FINISHED", async (t) => {
+  const hook = httpsWebhook(t, [200]);
+  const file = freshFile();
+  const before = watcherFor(t, { file });
+  const paseo = fakePaseo([agentLead({ status: "running", activeTurn: { turnId: "turn-1", startedAt: null } })]);
+  before.watcher.attach(paseo.api);
+  before.watcher.turn("lead", { turnId: "turn-1", state: "started" });
+  await upTo(hook.got, 1);
+  // The Lead starts a child, which runs one turn and stops; then the Lead's turn ends.
+  paseo.upsert(child("c1", { status: "running", lastUserMessageAt: null, activeTurn: { turnId: "c-turn-1", startedAt: null }, updatedAt: iso(t0 + 1) }));
+  before.watcher.turn("c1", { turnId: "c-turn-1", state: "started" });
+  before.watcher.turn("c1", { turnId: "c-turn-1", state: "completed" });
+  paseo.upsert(child("c1", { lastUserMessageAt: null, updatedAt: iso(t0 + 2) }));
+  before.watcher.turn("lead", { turnId: "turn-1", state: "completed" });
+  paseo.upsert(agentLead({ updatedAt: iso(t0 + 3) }));
+  before.advance(settleMs);
+  before.watcher.evaluate();
+  await upTo(hook.got, 2);
+  await before.watcher.stop();
+
+  // After a daemon restart both are listed closed; the child is reopened with no prompt.
+  const after = watcherFor(t, { file, daemon: 2 });
+  const reopened = fakePaseo([agentLead({ status: "closed", updatedAt: iso(t0 + 3) }), child("c1", { status: "closed", lastUserMessageAt: null, updatedAt: iso(t0 + 2) })]);
+  after.watcher.attach(reopened.api);
+  await quiet();
+  reopened.upsert(child("c1", { status: "initializing", lastUserMessageAt: null, updatedAt: iso(t0 + 4) }));
+  await quiet();
+  reopened.upsert(child("c1", { lastUserMessageAt: null, updatedAt: iso(t0 + 5) }));
+  after.advance(settleMs);
+  after.watcher.evaluate();
+  await quiet();
+  after.advance(settleMs);
+  after.watcher.evaluate();
+  await quiet();
+  assert.deepEqual(runs(hook.got), [["RUNNING", "turn-1"], ["FINISHED", "turn-1"]]);
+});
+
 test("a child that wakes its Lead within the settle time does not make the job FINISHED", async (t) => {
   const hook = httpsWebhook(t, [200]);
   const { watcher, advance } = watcherFor(t);
