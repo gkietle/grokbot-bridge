@@ -91,6 +91,10 @@ export function createWatcher(deps: WatchDeps) {
   let paseo: Paseo | null = null;
   // The whole list has been read at least once: a Lead missing from it is gone.
   let seeded = false;
+  // When the last whole read of the list began. Paseo moves an agent's updatedAt on each timeline
+  // event but sends an update only when the agent's state or usage changes.
+  let listedAt = -Infinity;
+  let refreshing = false;
   let stopped = false;
   let release = () => {};
   const candidates = new Map<string, { status: JobStatus; since: number }>();
@@ -130,12 +134,13 @@ export function createWatcher(deps: WatchDeps) {
 
   async function start(api: Paseo): Promise<void> {
     await loaded;
+    const readAt = now();
     const first = await api.agents.list({ ...listing, page: { limit: pageSize }, subscribe: {} });
     let replay = true;
     const unobserve = first.subscription.subscribe({
       // A snapshot after the first comes after a reconnect: read the whole list again.
       snapshot: (snapshot) => {
-        if (!replay) void reload(api, snapshot).catch((error) => console.error(`${prefix}: job status: ${reasonOf(error)}`));
+        if (!replay) void reload(api, snapshot, now()).catch((error) => console.error(`${prefix}: job status: ${reasonOf(error)}`));
       },
       update: (message) => apply(message),
       error: (error) => console.error(`${prefix}: job status: the agent list subscription failed: ${reasonOf(error)}`),
@@ -146,11 +151,24 @@ export function createWatcher(deps: WatchDeps) {
       void first.subscription.release().catch(() => {});
     };
     if (stopped) release();
-    await reload(api, first);
+    await reload(api, first, readAt);
+  }
+
+  // Reads the whole list again, for the updatedAt changes Paseo sent no update for.
+  function refresh(): void {
+    const api = paseo;
+    if (!api || refreshing) return;
+    refreshing = true;
+    const readAt = now();
+    api.agents
+      .list({ ...listing, page: { limit: pageSize } })
+      .then((page) => reload(api, page as Page, readAt))
+      .catch((error) => console.error(`${prefix}: job status: the agent list could not be read: ${reasonOf(error)}`))
+      .finally(() => (refreshing = false));
   }
 
   type Page = { entries: { agent: unknown }[]; pageInfo?: { nextCursor?: string | null } };
-  async function reload(api: Paseo, page: Page): Promise<void> {
+  async function reload(api: Paseo, page: Page, readAt: number): Promise<void> {
     const next = { agents: new Map<string, AgentFacts>(), removed: new Set<string>() };
     reloading = next;
     const keep = (entries: Page["entries"]) => {
@@ -170,6 +188,7 @@ export function createWatcher(deps: WatchDeps) {
     reloading = null;
     agents = next.agents;
     seeded = true;
+    listedAt = readAt;
     evaluate();
   }
 
@@ -237,10 +256,14 @@ export function createWatcher(deps: WatchDeps) {
         candidates.delete(jobId);
         continue;
       }
-      if (settled.has(derived.status)) {
-        const candidate = candidates.get(jobId);
-        if (candidate?.status !== derived.status) candidates.set(jobId, { status: derived.status, since: at });
-        if (!candidate || candidate.status !== derived.status || at - candidate.since < settleMs) continue;
+      const candidate = candidates.get(jobId);
+      const since = candidate?.status === derived.status ? candidate.since : at;
+      candidates.set(jobId, { status: derived.status, since });
+      if (settled.has(derived.status) && at - since < settleMs) continue;
+      // STALLED only once a read of the whole list, begun after the job looked stalled, confirms it.
+      if (derived.status === "STALLED" && listedAt < since) {
+        refresh();
+        continue;
       }
       candidates.delete(jobId);
       const body = statusBody({
