@@ -296,6 +296,39 @@ test("a Lead another agent made reports nothing before its first run, then one F
   assert.deepEqual(runs(hook.got), [["RUNNING", "turn-1"], ["FINISHED", "turn-1"]]);
 });
 
+test("a FINISHED Lead prompted only by another agent that the daemon reopens after a restart reports nothing again", async (t) => {
+  const hook = httpsWebhook(t, [200]);
+  const file = freshFile();
+  const before = watcherFor(t, { file });
+  const paseo = fakePaseo([agentLead({ status: "running", activeTurn: { turnId: "turn-1", startedAt: null } })]);
+  before.watcher.attach(paseo.api);
+  before.watcher.turn("lead", { turnId: "turn-1", state: "started" });
+  await upTo(hook.got, 1);
+  before.watcher.turn("lead", { turnId: "turn-1", state: "completed" });
+  paseo.upsert(agentLead({ updatedAt: iso(t0 + 1) }));
+  before.advance(settleMs);
+  before.watcher.evaluate();
+  await upTo(hook.got, 2);
+  await before.watcher.stop();
+
+  // After a daemon restart the Lead is listed closed; reopening it with no prompt shows it
+  // initializing with no turn, then idle.
+  const after = watcherFor(t, { file, daemon: 2 });
+  const reopened = fakePaseo([agentLead({ status: "closed", updatedAt: iso(t0 + 1) })]);
+  after.watcher.attach(reopened.api);
+  await quiet();
+  reopened.upsert(agentLead({ status: "initializing", updatedAt: iso(t0 + 2) }));
+  await quiet();
+  reopened.upsert(agentLead({ updatedAt: iso(t0 + 3) }));
+  after.advance(settleMs);
+  after.watcher.evaluate();
+  await quiet();
+  after.advance(settleMs);
+  after.watcher.evaluate();
+  await quiet();
+  assert.deepEqual(runs(hook.got), [["RUNNING", "turn-1"], ["FINISHED", "turn-1"]]);
+});
+
 test("a child that wakes its Lead within the settle time does not make the job FINISHED", async (t) => {
   const hook = httpsWebhook(t, [200]);
   const { watcher, advance } = watcherFor(t);

@@ -118,6 +118,15 @@ test("a Lead prompted only by other agents is FINISHED once a turn of it complet
   assert.deepEqual(derive([byAgent], { turns: { lead: completed } }), { status: "FINISHED", childAgentId: null });
 });
 
+test("a Lead prompted only by other agents that the daemon reopens with no turn is not running once its turns show it ran", () => {
+  // A new agent before its first turn and a stored one being reopened both show as initializing with no turn.
+  const opening = (fields: Record<string, unknown> = {}) => lead({ status: "initializing", lastUserMessageAt: null, ...fields });
+  assert.deepEqual(derive([opening()]), { status: "RUNNING", childAgentId: null });
+  assert.deepEqual(derive([opening()], { turns: { lead: { turnId: "t1", state: "started" } } }), { status: "RUNNING", childAgentId: null });
+  assert.deepEqual(derive([opening()], { turns: { lead: completed } }), { status: "FINISHED", childAgentId: null });
+  assert.deepEqual(derive([opening({ lastError: "quota" })], { turns: { lead: completed } }), { status: "ERROR", childAgentId: null });
+});
+
 test("the body carries identifiers and the status only, optional fields left out", () => {
   const full = statusBody({ timestamp: iso(t0), id: "lead", runId: "t1", status: "NEEDS_INPUT", jobId: "J", serverId: "srv", workspaceId: "ws", childAgentId: "c1" });
   assert.equal(full, '{"event":"statusChange","timestamp":"2026-12-16T10:00:00.000Z","id":"lead","runId":"t1","status":"NEEDS_INPUT","jobId":"J","serverId":"srv","workspaceId":"ws","childAgentId":"c1"}');
