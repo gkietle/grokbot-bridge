@@ -177,7 +177,14 @@ Each report carries the job id, the Lead's agent id, the status and a few ids, n
 | `CANCELLED` | The Lead was archived or stopped, or a daemon restart cut its turn off. |
 | `FINISHED` | The Lead and every agent it started stopped, with no error. |
 
-Each status change is sent once; the full rules are in [Statuses](docs/protocol.md#statuses). In the app, each workspace with a watched Lead shows a badge such as `Grok · RUNNING` under its title, red with `send failed` when the last report did not get through. **Watched jobs** on the settings screen lists every job with its last report and a **Resend** button.
+Each status change is sent once; the full rules are in [Statuses](docs/protocol.md#statuses).
+
+In the app:
+
+- **Workspace badge.** Each workspace with a watched Lead shows a badge under its title with the job id and status, such as `Grok · PER-27 · RUNNING`. It turns red with `send failed` when the last report did not get through. A workspace with several jobs shows the one that most needs a look (a failed send, then `NEEDS_INPUT`, `ERROR`, `STALLED`, `RUNNING`, `CANCELLED`, `FINISHED`) and counts the rest: `Grok · PER-28 · NEEDS_INPUT +2`.
+- **Grok jobs.** This row at the bottom of the sidebar opens a list of every watched job. Each job shows its id, its Lead's title, its status and its workspace (`project › workspace`), with **Open** to go to the Lead. Under it, **Last report** shows the job's last report and how its send went, with **Resend**. The list header names every job whose last send failed. A failed send is red.
+- **Resend.** It reads `Resending…` until the daemon answers, then the row starts with `Resent.` and shows how the new try went, or says in red why nothing was sent.
+- **Watched jobs** in **Settings › Plugins › Grok Bot bridge** shows the same list without **Open**: Paseo gives settings screens no way to open an agent.
 
 ## Settings
 
@@ -205,7 +212,7 @@ Under **Job status webhook**:
 | **Status webhook URL** | empty | The POST URL of the routine that receives job status reports, with the same rules as **Webhook URL**. Empty: reports are not sent, and each job row says so. **Save URL** stores it; it applies to the next report. |
 | **Signing secret** | none | **Export** writes the secret to a file on the daemon host and names the file, after making one when there is none. No app ever receives it. |
 | **Replace signing secret** | — | Makes a new secret and exports it. The receiver refuses reports until you register the new one. |
-| **Watched jobs** | — | Every watched job: its id, the Lead's title, its last report and how it went. **Resend** posts the job's last report again with the same `X-Webhook-ID`. |
+| **Watched jobs** | — | Every watched job: its id, the Lead's title, its status and workspace, its last report and how it went. **Resend** posts the job's last report again with the same `X-Webhook-ID`. **Grok jobs** in the sidebar shows the same list, with **Open** for each job's Lead. |
 
 ## Upgrading from 0.1.0
 
@@ -338,7 +345,7 @@ Layout:
 | `shared/watch.ts` | Both | How an agent and a job are classified, the report body, the status contracts, the badge and row text. |
 | `shared/settings.ts` | Both | The settings schema, the RPC contracts, the URL and header-name checks. |
 | `shared/routine.ts` | Both | The protocol version and the routine prompt. |
-| `index.client.tsx`, `client/` | App | The settings screen and the workspace badge. `client/draft.ts` turns the messages form's edits into the values to save and decides what the Key, Save key and Send test rows show. `client/status-settings.tsx` is the Job status webhook section. |
+| `index.client.tsx`, `client/` | App | The settings screen, the workspace badge and the Grok jobs screen. `client/draft.ts` turns the messages form's edits into the values to save and decides what the Key, Save key and Send test rows show. `client/status-settings.tsx` is the Job status webhook section. `client/watched-jobs.tsx` is the list of watched jobs, in settings and on the Grok jobs screen. `client/jobs.ts` decides what the badge, the list header and each job's rows say. |
 | `media/` | Listing | The registry icon. |
 
 Changing the body or its meaning? Change `shared/routine.ts` with it, raise `protocolVersion` when a field changes meaning, and update [docs/protocol.md](docs/protocol.md).
