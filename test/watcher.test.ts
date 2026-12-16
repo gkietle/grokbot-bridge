@@ -329,6 +329,43 @@ test("a FINISHED Lead prompted only by another agent that the daemon reopens aft
   assert.deepEqual(runs(hook.got), [["RUNNING", "turn-1"], ["FINISHED", "turn-1"]]);
 });
 
+test("a child the daemon reopens after a restart sends no second FINISHED", async (t) => {
+  const hook = httpsWebhook(t, [200]);
+  const file = freshFile();
+  const before = watcherFor(t, { file });
+  const paseo = fakePaseo([agentLead({ status: "running", activeTurn: { turnId: "turn-1", startedAt: null } })]);
+  before.watcher.attach(paseo.api);
+  before.watcher.turn("lead", { turnId: "turn-1", state: "started" });
+  await upTo(hook.got, 1);
+  // The Lead starts a child, which runs one turn and stops; then the Lead's turn ends.
+  paseo.upsert(child("c1", { status: "running", lastUserMessageAt: null, activeTurn: { turnId: "c-turn-1", startedAt: null }, updatedAt: iso(t0 + 1) }));
+  before.watcher.turn("c1", { turnId: "c-turn-1", state: "started" });
+  before.watcher.turn("c1", { turnId: "c-turn-1", state: "completed" });
+  paseo.upsert(child("c1", { lastUserMessageAt: null, updatedAt: iso(t0 + 2) }));
+  before.watcher.turn("lead", { turnId: "turn-1", state: "completed" });
+  paseo.upsert(agentLead({ updatedAt: iso(t0 + 3) }));
+  before.advance(settleMs);
+  before.watcher.evaluate();
+  await upTo(hook.got, 2);
+  await before.watcher.stop();
+
+  // After a daemon restart both are listed closed; the child is reopened with no prompt.
+  const after = watcherFor(t, { file, daemon: 2 });
+  const reopened = fakePaseo([agentLead({ status: "closed", updatedAt: iso(t0 + 3) }), child("c1", { status: "closed", lastUserMessageAt: null, updatedAt: iso(t0 + 2) })]);
+  after.watcher.attach(reopened.api);
+  await quiet();
+  reopened.upsert(child("c1", { status: "initializing", lastUserMessageAt: null, updatedAt: iso(t0 + 4) }));
+  await quiet();
+  reopened.upsert(child("c1", { lastUserMessageAt: null, updatedAt: iso(t0 + 5) }));
+  after.advance(settleMs);
+  after.watcher.evaluate();
+  await quiet();
+  after.advance(settleMs);
+  after.watcher.evaluate();
+  await quiet();
+  assert.deepEqual(runs(hook.got), [["RUNNING", "turn-1"], ["FINISHED", "turn-1"]]);
+});
+
 test("a child that wakes its Lead within the settle time does not make the job FINISHED", async (t) => {
   const hook = httpsWebhook(t, [200]);
   const { watcher, advance } = watcherFor(t);

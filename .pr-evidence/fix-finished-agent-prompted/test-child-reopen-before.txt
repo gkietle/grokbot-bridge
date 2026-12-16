@@ -1,0 +1,329 @@
+code at commit 9771e02 (the reopen fix), tests as committed with this file; command: npm test (node --test "test/*.test.ts"), exit 1
+
+
+> grokbot-bridge@0.3.0 test
+> node --test "test/*.test.ts"
+
+grokbot-bridge: gb-20261216-183405-c0d26f4817fa from agent-1 delivered (1 try)
+grokbot-bridge: gb-20261216-183405-7b1d25d539e0 from agent-1 delivered (1 try)
+grokbot-bridge: gb-20261216-183405-cd48c1ca884a from agent-1 delivered (1 try)
+grokbot-bridge: gb-20261216-183405-95fc257a9b9c from agent-1 delivered (1 try)
+grokbot-bridge: gb-20261216-183405-d2346d6d1e50 from agent-1 delivered (1 try)
+grokbot-bridge: gb-20261216-183405-e4f916b859d0 from agent-1 delivered (1 try)
+grokbot-bridge: gb-20261216-183405-9426438e47ff from agent-1 delivered (1 try)
+grokbot-bridge: gb-20261216-183405-e5723e7fc268 from agent-1 not delivered: rate limit, at most 6 messages a minute from one agent
+grokbot-bridge: gb-20261216-183405-25f47d7fbdba from agent-1 delivered (1 try)
+✔ newId is a timestamp and 12 random hex digits (1.598273ms)
+✔ 10,000 ids made in the same second are unique (84.693558ms)
+✔ grokbot_send posts a protocol v1 body with the sender (5.53453ms)
+✔ grokbot_send posts every text verbatim, JSON-looking or not, and counts it toward the rate limit (4.262788ms)
+✔ grokbot_send passes reply false (0.774501ms)
+grokbot-bridge: gb-20261216-183405-2069b9073d05 from agent-1 unconfirmed: 3 tries failed (no answer in 8 s; no answer in 8 s; no answer in 8 s)
+grokbot-bridge: gb-20261216-183405-4a7423cb9071 from agent-1 unconfirmed: 3 tries failed (network error ECONNREFUSED; network error ECONNREFUSED; network error ECONNREFUSED)
+grokbot-bridge: gb-20261216-183405-0bbe16e7f1f3 from agent-1 unconfirmed: 3 tries failed (HTTP 503; HTTP 503; HTTP 503)
+grokbot-bridge: gb-20261216-183409-d30be11b0373 from agent-1 not delivered: grokbot-bridge is turned off in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183409-c4bbafefff24 from agent-1 not delivered: grokbot-bridge is not configured: set the webhook URL and save a key for it in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183409-13c82431c8d3 from agent-1 not delivered: grokbot-bridge is not configured: set the webhook URL and save a key for it in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183409-a6358d4e4dac from agent-1 not delivered: text is 201 characters, the limit is 200
+grokbot-bridge: gb-20261216-183409-f2176a06e733 from agent-1 not delivered: the webhook URL is not an https URL; fix it in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183409-01a2b0c771bf from agent-1 not delivered: the webhook URL is not an https URL; fix it in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183409-7737b72abe55 from agent-1 not delivered: the webhook URL is not an https URL; fix it in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183409-c9673f402bd4 from agent-1 not delivered: the webhook URL is not an https URL; fix it in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183409-8aaf2f51ad89 from agent-1 not delivered: 1 try failed (HTTP 401)
+✔ every failure after the webhook was tried carries the message id (4006.378459ms)
+✔ grokbot_send refuses without sending when off, not configured or too long (0.874832ms)
+✔ grokbot_send and Send test refuse a webhook URL that is not https, without quoting it (0.801261ms)
+✔ grokbot_send reports a failed webhook without the URL or key (0.44736ms)
+grokbot-bridge: gb-20261216-183409-a1469ec463db from agent-1 unconfirmed: 3 tries failed (HTTP 503; HTTP 503; HTTP 503)
+grokbot-bridge: gb-20261216-183413-7a744706b7d1 from agent-1 unconfirmed: 2 tries failed (HTTP 503; HTTP 409)
+grokbot-bridge: gb-20261216-183414-170f13574900 from agent-1 not delivered: the grokbot-bridge settings are invalid
+grokbot-bridge: gb-20261216-183414-59eb236c2a3f from agent-1 not delivered: internal error
+grokbot-bridge: gb-20261216-183414-daf6282b0a68 from agent-1 not delivered: the saved key cannot be sent (a key is 1 to 4096 printable ASCII characters); save the key again in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-2fb7b2073ff2 from agent-1 not delivered: the saved key cannot be sent (a key is 1 to 4096 printable ASCII characters); save the key again in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-da60302b3649 from agent-1 not delivered: the saved key cannot be sent (a key is 1 to 4096 printable ASCII characters); save the key again in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-6743a370cdf0 from agent-1 not delivered: the saved key cannot be sent (a key is 1 to 4096 printable ASCII characters); save the key again in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-8b1e48a26414 from agent-1 not delivered: the saved key cannot be sent (a key is 1 to 4096 printable ASCII characters); save the key again in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-14efafd02688 from agent-1 not delivered: the saved key cannot be sent (a key is 1 to 4096 printable ASCII characters); save the key again in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-aecca1aea9bc from agent-1 not delivered: the saved key cannot be sent (a key is 1 to 4096 printable ASCII characters); save the key again in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-2d1f2ef7a3a1 from agent-1 not delivered: the saved key cannot be sent (a key is 1 to 4096 printable ASCII characters); save the key again in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-921290a45a09 from agent-1 not delivered: the saved key cannot be sent (a key is 1 to 4096 printable ASCII characters); save the key again in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-e773f7a74730 from agent-1 not delivered: the saved key cannot be sent (a key is 1 to 4096 printable ASCII characters); save the key again in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-7e94a6057316 from agent-1 not delivered: the saved key cannot be sent (a key is 1 to 4096 printable ASCII characters); save the key again in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-59d7792fdda2 from agent-1 not delivered: the saved key cannot be sent (a key is 1 to 4096 printable ASCII characters); save the key again in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-cd28891d057b from agent-1 not delivered: the saved key cannot be sent (a key is 1 to 4096 printable ASCII characters); save the key again in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-c6079d9a4d62 from agent-1 not delivered: the saved key cannot be sent (a key is 1 to 4096 printable ASCII characters); save the key again in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-24acc7351bc8 from agent-1 not delivered: the saved key cannot be sent (a key is 1 to 4096 printable ASCII characters); save the key again in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-cb70a11bdda3 from agent-1 not delivered: the saved key cannot be sent (a key is 1 to 4096 printable ASCII characters); save the key again in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-039576ed1fe4 from agent-1 not delivered: the saved key cannot be sent (a key is 1 to 4096 printable ASCII characters); save the key again in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-5014a038b53e from agent-1 not delivered: the saved key cannot be sent (a key is 1 to 4096 printable ASCII characters); save the key again in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-22d9504f7eb1 from agent-1 not delivered: the saved key cannot be sent (a key is 1 to 4096 printable ASCII characters); save the key again in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-7da98608f88f from agent-1 not delivered: the saved key cannot be sent (a key is 1 to 4096 printable ASCII characters); save the key again in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-d9091406ebfe from agent-1 not delivered: the saved key cannot be sent (a key is 1 to 4096 printable ASCII characters); save the key again in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-fd3ae4b6a7fc from agent-1 not delivered: the saved key cannot be sent (a key is 1 to 4096 printable ASCII characters); save the key again in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-0bfc630fd9cf from agent-1 not delivered: the saved key cannot be sent (a key is 1 to 4096 printable ASCII characters); save the key again in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-e7b4e61728c0 from agent-1 not delivered: the saved key cannot be sent (a key is 1 to 4096 printable ASCII characters); save the key again in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-6e8d99263b77 from agent-1 not delivered: the saved key cannot be sent (a key is 1 to 4096 printable ASCII characters); save the key again in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-e74b9b0f66f1 from agent-1 not delivered: the saved key cannot be sent (a key is 1 to 4096 printable ASCII characters); save the key again in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-d9835ede2b22 from agent-1 not delivered: the saved key cannot be sent (a key is 1 to 4096 printable ASCII characters); save the key again in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-1f7a917332d2 from agent-1 not delivered: the saved key cannot be sent (a key is 1 to 4096 printable ASCII characters); save the key again in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-101c41e31571 from agent-1 not delivered: the saved key cannot be sent (a key is 1 to 4096 printable ASCII characters); save the key again in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-9e3abe0ec056 from agent-1 not delivered: the saved key cannot be sent (a key is 1 to 4096 printable ASCII characters); save the key again in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-0b10758b102e from agent-1 not delivered: the Auth header setting is not a header name the plugin can send; fix it in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-e9b4fd148ada from agent-1 not delivered: the Auth header setting is not a header name the plugin can send; fix it in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-8c8c000f03f5 from agent-1 not delivered: the Auth header setting is not a header name the plugin can send; fix it in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-b29012f60348 from agent-1 not delivered: the Auth header setting is not a header name the plugin can send; fix it in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-eedaa799554c from agent-1 not delivered: the Auth header setting is not a header name the plugin can send; fix it in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-5ef4e1de17f0 from agent-1 not delivered: the Auth header setting is not a header name the plugin can send; fix it in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-7cde9cb24712 from agent-1 not delivered: the Auth header setting is not a header name the plugin can send; fix it in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-d58af0c5e434 from agent-1 not delivered: the Auth header setting is not a header name the plugin can send; fix it in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-32638b00464e from agent-1 not delivered: the Auth header setting is not a header name the plugin can send; fix it in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-005bc1f31169 from agent-1 not delivered: the Auth header setting is not a header name the plugin can send; fix it in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-338e3729f404 from agent-1 not delivered: the saved key cannot be sent (a key is 1 to 4096 printable ASCII characters); save the key again in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-435e9801aaca from agent-1 not delivered: the saved key cannot be sent (a key is 1 to 4096 printable ASCII characters); save the key again in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-117c2bb3912a from agent-1 not delivered: the saved key cannot be sent (a key is 1 to 4096 printable ASCII characters); save the key again in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-e6a2fb403ac2 from agent-1 not delivered: the saved key cannot be sent (a key is 1 to 4096 printable ASCII characters); save the key again in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-64d31b0585dd from agent-1 not delivered: the saved key cannot be sent (a key is 1 to 4096 printable ASCII characters); save the key again in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-875c6284b78a from agent-1 not delivered: the saved key cannot be sent (a key is 1 to 4096 printable ASCII characters); save the key again in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-902c302a8576 from agent-1 not delivered: the saved key cannot be sent (a key is 1 to 4096 printable ASCII characters); save the key again in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-24977b67ef0c from agent-1 not delivered: the saved key cannot be sent (a key is 1 to 4096 printable ASCII characters); save the key again in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-b6bf9004e09d from agent-1 not delivered: the saved key cannot be sent (a key is 1 to 4096 printable ASCII characters); save the key again in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-53879190576a from agent-1 not delivered: the saved key cannot be sent (a key is 1 to 4096 printable ASCII characters); save the key again in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-e4f9a341edac from agent-1 delivered (1 try)
+grokbot-bridge: gb-20261216-183414-753e008c80e2 from agent-1 delivered (1 try)
+grokbot-bridge: gb-20261216-183414-686ed0f0af80 from agent-1 delivered (1 try)
+grokbot-bridge: gb-20261216-183414-028441ab202f from agent-1 delivered (1 try)
+grokbot-bridge: gb-20261216-183414-19d32fb3ae66 from agent-1 delivered (1 try)
+grokbot-bridge: gb-20261216-183414-e9d2695bba1e from agent-1 delivered (1 try)
+✔ an unconfirmed send promises no answer when reply is false, and a 4xx after a 5xx stays unconfirmed (5003.112952ms)
+✔ grokbot_send hides the text of unexpected errors (0.597101ms)
+✔ a saved key an HTTP header cannot carry is refused before any POST, and stays out of results and logs (0.345251ms)
+✔ a stored key or Auth header that cannot be sent is refused before the rate limit counts the send (5.526341ms)
+grokbot-bridge: gb-20261216-183414-05c93b73c45a from agent-1 delivered (1 try)
+grokbot-bridge: gb-20261216-183414-72d691f4d88d from agent-1 delivered (1 try)
+grokbot-bridge: gb-20261216-183414-ac5f350ed576 from agent-1 delivered (1 try)
+grokbot-bridge: gb-20261216-183414-e1c0f66ceeed from agent-1 delivered (1 try)
+grokbot-bridge: gb-20261216-183414-0421f4fdc9d7 from agent-1 delivered (1 try)
+grokbot-bridge: gb-20261216-183414-38aba8742b18 from agent-1 delivered (1 try)
+grokbot-bridge: gb-20261216-183414-11942315b29c from agent-1 not delivered: rate limit, at most 6 messages a minute from one agent
+grokbot-bridge: gb-20261216-183414-ed6c3dfa690c from agent-1 not delivered: grokbot-bridge is not configured: set the webhook URL and save a key for it in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-6d2d17de7310 from agent-1 not delivered: grokbot-bridge is not configured: set the webhook URL and save a key for it in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-15d34868c573 from agent-1 not delivered: grokbot-bridge is not configured: set the webhook URL and save a key for it in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-983f1472ac71 from agent-1 not delivered: grokbot-bridge is not configured: set the webhook URL and save a key for it in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-3f3c8b481c11 from agent-1 not delivered: grokbot-bridge is not configured: set the webhook URL and save a key for it in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-9875ce57cd8e from agent-1 not delivered: grokbot-bridge is not configured: set the webhook URL and save a key for it in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-fa57e5008c07 from agent-1 not delivered: grokbot-bridge is not configured: set the webhook URL and save a key for it in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-78fb4c54f1de from agent-1 not delivered: grokbot-bridge is not configured: set the webhook URL and save a key for it in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-c0f95c13a18c from agent-1 not delivered: grokbot-bridge is not configured: set the webhook URL and save a key for it in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-48ea1b9003ac from agent-1 not delivered: grokbot-bridge is not configured: set the webhook URL and save a key for it in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: gb-20261216-183414-2e63422a0c06 from agent-1 delivered (1 try)
+✔ a send cancelled after its POST started is logged as unconfirmed with its id (20.638198ms)
+✔ the rate limit allows 6 sends a minute per agent and 30 from all agents (0.546951ms)
+✔ grokbot_send refuses a send over the rate limit without posting it (2.050384ms)
+✔ Send test posts a test message that wants no reply (0.24296ms)
+✔ Send test explains a refusal or a failure without the URL or key (0.271911ms)
+✔ a Send test that may have woken the routine is unconfirmed, with its id (4002.962993ms)
+✔ the routine prompt speaks the version and fields the plugin sends (0.24594ms)
+✔ the routine prompt has rules 1 to 6 and says so where owner additions meet them (0.136821ms)
+✔ the routine prompt sets activeTurnBehavior to steer and never leaves it out (0.06641ms)
+✔ the routine prompt asks for a fast 2xx and records an id before the work (0.05506ms)
+✔ the routine prompt answers a handled-status question only from a record, and keeps the answer line for answers (0.07648ms)
+✔ the routine prompt checks the version before the v1 fields (0.10591ms)
+✔ agent instructions name the tool and the answer line, warn of a mid-turn answer, and do not trust a first line (0.298511ms)
+✔ an untouched form stores exactly the saved values, also for a URL with non-ASCII characters (2.385875ms)
+✔ the draft trims text, falls back to the default bot name and reads Message length as a number (0.399851ms)
+✔ urlProblem takes an https URL with an ASCII host and nothing a reader could mistake for another host (1.038972ms)
+✔ every URL urlProblem takes parses, and goes to the host it shows (1.365963ms)
+✔ headerNameProblem takes a header name the plugin can send (0.28109ms)
+✔ version 2 settings drop the Key and Header of version 1 (2.670484ms)
+✔ the Key input takes a key only while the URL shown is the saved URL (0.555431ms)
+✔ Save key and Send test never overlap, and neither runs during a Save (0.249101ms)
+✔ a test with an unsaved Auth header says the daemon still uses the saved one (0.21522ms)
+✔ the auth hint follows the HTTP status the daemon reports, not the message text (0.34777ms)
+✔ the Key row shows a damaged key file, and Send test names what it still needs (0.278931ms)
+✔ a form older than the daemon's settings sends Key, Save key and Send test to Reload (1.128622ms)
+✔ Save waits while Send test runs, so the remount cannot drop the test result (0.19619ms)
+✔ a clean form whose key check found no key or failed offers Reload, which checks again (0.246171ms)
+✔ a Send test whose daemon answer is lost is unconfirmed, not undelivered (0.39581ms)
+✔ Authorization sends the key as a Bearer token, and nothing else carries it (2.478055ms)
+✔ any other header name sends the key as its whole value (0.218671ms)
+✔ an auth header name or key that cannot be sent fails without naming the key (0.624911ms)
+✔ reasonOf shows a SendError's text and nothing of any other error (0.18536ms)
+✔ delivers once on 2xx with the headers and body (40.156656ms)
+✔ every header name the settings take reaches the webhook with the key (25.419257ms)
+✔ retries a 5xx and stops at a 4xx (12.004232ms)
+✔ gives up after the last retry and lists every try (8.983597ms)
+✔ does not follow or retry a redirect (3.028926ms)
+✔ a network error names its code, not the address (5.130959ms)
+✔ the signal cancels a send waiting to retry (52.387428ms)
+✔ a failed POST says whether the webhook refused it and the last HTTP status, apart from its text (16.703431ms)
+✔ headers given as a function are built again for each try, and a caller can choose which statuses are retried (4.346178ms)
+grokbot-bridge: a key was saved for the webhook URL
+✔ the key file lives under PASEO_HOME, outside the checkout, readable by its owner only (15.85132ms)
+✔ secretPath resolves PASEO_HOME as Paseo 0.19.0 does (0.26287ms)
+✔ a key file or folder that others can read is set back to 600 and 700 before the key is used, with a log line (2.484875ms)
+✔ a key folder or file that lost owner bits is set back to 700 and 600, and Save key works again (6.422511ms)
+✔ a key folder or file the daemon cannot open is refused with its path, both modes and a chmod that is safe to paste (36.863058ms)
+grokbot-bridge: the key file was not written: the key folder /tmp/grokbot-bridge-home-nh0iFz/grokbot-bridge has mode 755 and needs 700; the daemon could not change it (EROFS); run "chmod 700 '/tmp/grokbot-bridge-home-nh0iFz/grokbot-bridge'" on the daemon host, then try again
+grokbot-bridge: agent a1 opens without grokbot_send: the key folder /tmp/grokbot-bridge-home-nh0iFz/grokbot-bridge has mode 755 and needs 700; the daemon could not change it (EROFS); run "chmod 700 '/tmp/grokbot-bridge-home-nh0iFz/grokbot-bridge'" on the daemon host, then try again
+✔ a key folder whose mode the daemon cannot change is refused with its path, both modes and the chmod, also by Save key (2.998795ms)
+✔ a key folder or file of another user is refused, and the screen and the agent-open hook say so (2.334605ms)
+grokbot-bridge: the key file was not written: the saved key is not safe to use (its folder is a link); delete the grokbot-bridge folder in the Paseo home, then save the key again in Settings > Plugins > Grok Bot bridge
+✔ a linked key folder is refused on read and on save, and its target keeps its mode and contents (1.726483ms)
+grokbot-bridge: the key file was not written: the saved key is not safe to use (its file is a link); delete the grokbot-bridge folder in the Paseo home, then save the key again in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: the key folder could be read by other users; its mode is now 700. If anyone else could read the key, issue a new one in the bot and save it again.
+grokbot-bridge: the key file was not written: the saved key is not safe to use (its file is not a real file); delete the grokbot-bridge folder in the Paseo home, then save the key again in Settings > Plugins > Grok Bot bridge
+✔ a linked or non-regular key file is refused on read and on save, a hard-linked one on read, and the other file keeps its mode and contents (2.952116ms)
+✔ reads that meet saves from another process never report a damaged, linked or unsafe key (1529.362969ms)
+✔ Save key refuses a stale revision, another URL, a saved URL that is not https and a bad key, and stores nothing (1.265872ms)
+✔ no RPC result or log line carries the key (3.055016ms)
+grokbot-bridge: a key was saved for the webhook URL
+✔ the key counts only for the exact URL it was saved for (1.731203ms)
+grokbot-bridge: agent a1 opens without grokbot_send: the saved key file is damaged; save the key again in Settings > Plugins > Grok Bot bridge
+✔ a damaged key file is an error that quotes nothing of it (1.462183ms)
+✔ Send test refuses a stale revision without posting (0.668342ms)
+✔ Send test sends exactly one auth header, with the name shown on the screen (1.763043ms)
+✔ agents get grokbot_send and the instructions only while the bridge can send (6.916213ms)
+✔ the status signing secret is made, exported and replaced in files only the daemon's user can read, and never leaves them (3.474597ms)
+✔ a workspace without watched jobs shows no badge (1.215922ms)
+✔ the badge names the workspace's one job and its status (1.028932ms)
+✔ with several jobs, the badge names the one that most needs a look and counts the rest (0.259811ms)
+✔ a failed send outranks every status in the badge (0.23852ms)
+✔ the Watched jobs header counts the jobs and names those whose last send failed (0.457201ms)
+✔ the header says where Open is: on the jobs, or in the sidebar's Grok jobs (0.366521ms)
+✔ a job's hint gives its status and workspace as the sidebar names it (0.187ms)
+✔ a delivered report is a hint, a failed send an error (0.307891ms)
+✔ Resend is off with nothing to resend, while a report is sent, and while a Resend runs (0.393141ms)
+✔ after a Resend, the row says it was resent and how it went (0.319161ms)
+✔ a Resend that sent nothing shows why (0.17689ms)
+✔ a new report replaces what the row said about a Resend of the one before (0.181851ms)
+✔ an agent's state follows Paseo's state bucket where both apply (6.013131ms)
+✔ an agent that settled with lastError has failed, also after its error was read or the daemon restarted (0.921352ms)
+✔ the watch label counts only with a valid job id, and anything that is not a snapshot is skipped (0.770732ms)
+✔ a job is FINISHED only when the Lead and every descendant stopped (2.748455ms)
+✔ a child that asks for permission makes the job NEEDS_INPUT, naming the child (0.406521ms)
+✔ a Lead or child that settled with an error makes the job ERROR, never FINISHED (0.548371ms)
+✔ a canceled or archived Lead makes the job CANCELLED, but archiving an ended job reports nothing (0.425011ms)
+✔ a running job with no update from any of its agents for 30 minutes is STALLED (0.391561ms)
+✔ a Lead that was never prompted reports nothing; one prompted before the watch began counts as FINISHED (0.285701ms)
+✔ a Lead prompted only by other agents is FINISHED once a turn of it completed, and reports nothing before (0.356891ms)
+✔ a Lead prompted only by other agents that the daemon reopens with no turn is not running once its turns show it ran (0.579411ms)
+✔ the body carries identifiers and the status only, optional fields left out (0.264831ms)
+✔ the job row says how the last report went (0.26897ms)
+grokbot-bridge: job PER-27 RUNNING 69acf1dd-57b9-46d1-9f93-63cde4b0e869 accepted (1 try)
+grokbot-bridge: job PER-27 NEEDS_INPUT 3f534381-2faf-47ce-b19e-85987271457b accepted (1 try)
+grokbot-bridge: job PER-27 RUNNING 81ec7837-8b4b-406d-ace8-ecf38aa7e2d2 accepted (1 try)
+grokbot-bridge: job PER-27 FINISHED e9bb5d7f-78a8-4c2c-8a09-132de742b626 accepted (1 try)
+✔ each job status reaches the webhook once, signed, with identifiers only, and the watcher never answers for anyone (261.603259ms)
+grokbot-bridge: job PER-27 RUNNING c3c15c18-2ef3-4ba2-b1f5-42285f081b76 accepted (1 try)
+grokbot-bridge: job PER-27 FINISHED 78ae1a2d-5263-4445-848e-3a8d92bf10fb accepted (1 try)
+✔ an update that arrives while the list is read again is not undone by the older page (71.994565ms)
+grokbot-bridge: job PER-27 RUNNING 319b38a5-fe17-48b5-8d85-46083f906dc0 accepted (1 try)
+grokbot-bridge: job PER-27 FINISHED 6fea33dd-d762-4a4a-8bfd-6a8fc59dc45a accepted (1 try)
+grokbot-bridge: job PER-27 FINISHED c8188b77-23b7-4e37-8a46-f49f5a01912d accepted (1 try)
+✔ a follow-up run that starts and ends between two looks still gets one FINISHED, with its own runId (2216.345164ms)
+grokbot-bridge: job PER-27 RUNNING 8f839b70-d8d4-4af8-9f49-998840746747 accepted (1 try)
+grokbot-bridge: job PER-27 FINISHED 5131de46-4b82-4afb-bcd1-d4bb81b7e5db accepted (1 try)
+grokbot-bridge: job PER-27 RUNNING 72b070aa-36a0-41e2-9198-971a15011cf4 accepted (1 try)
+grokbot-bridge: job PER-27 FINISHED cdaba84f-f781-4cfd-9bd8-3287c9f7e560 accepted (1 try)
+✔ a Lead prompted only by another agent gets one FINISHED per run, and none again after a plugin reload (243.742265ms)
+grokbot-bridge: job PER-27 RUNNING e9a60afd-45ae-430c-94e2-170c6ec314bd accepted (1 try)
+grokbot-bridge: job PER-27 FINISHED 10062813-5ea6-4e35-a3ee-39ca1a5501a5 accepted (1 try)
+✔ a Lead another agent made reports nothing before its first run, then one FINISHED for that run (221.310604ms)
+grokbot-bridge: job PER-27 RUNNING fc0d01f0-7b8e-4f23-8b8b-4a1ad6179171 accepted (1 try)
+grokbot-bridge: job PER-27 FINISHED f702f15f-a2f0-417a-b690-690628256601 accepted (1 try)
+✔ a FINISHED Lead prompted only by another agent that the daemon reopens after a restart reports nothing again (223.666638ms)
+grokbot-bridge: job PER-27 RUNNING 912caec8-83a7-4a3f-a23b-2f1806cfb007 accepted (1 try)
+grokbot-bridge: job PER-27 FINISHED cb47639f-5262-45ea-85c3-6aeb7f05edb9 accepted (1 try)
+grokbot-bridge: job PER-27 RUNNING a03e2bc4-ffe9-44f8-980f-af8e8688d21a accepted (1 try)
+grokbot-bridge: job PER-27 FINISHED 45c0f0f0-3bf1-4752-8813-23383c4cbefb accepted (1 try)
+✖ a child the daemon reopens after a restart sends no second FINISHED (225.104651ms)
+grokbot-bridge: job PER-27 RUNNING 0f894032-27a3-4ea7-bd75-2d326c907166 accepted (1 try)
+✔ a child that wakes its Lead within the settle time does not make the job FINISHED (62.166296ms)
+grokbot-bridge: job PER-27 RUNNING 0fcd7993-e159-484d-8e5d-3263828754b4 accepted (1 try)
+grokbot-bridge: job PER-27 STALLED 4425abc0-b04a-488b-9b7b-22280bf8bafb accepted (1 try)
+✔ STALLED goes out once, and only when Paseo's own agent list shows no change for 30 minutes (121.655618ms)
+✔ unlabeled agents never produce a report (101.399598ms)
+grokbot-bridge: job PER-27 RUNNING 250e9e9b-f673-4cc7-ada3-11968ef8a6a6 accepted (1 try)
+✔ a job id that names an Object member is not watched and stops no other job (60.584645ms)
+grokbot-bridge: job PER-27 RUNNING 7945c118-5831-4da8-839f-5ad245ed105d accepted (1 try)
+grokbot-bridge: job PER-27 CANCELLED aac85e7a-57a8-409a-b5b4-4b70d0fa4c68 accepted (1 try)
+✔ a restart reports nothing already reported, then what changed while the daemon was down (170.643749ms)
+grokbot-bridge: job PER-27 RUNNING 7a5812ff-49ac-4782-a0b7-9af7626ccbcb accepted (1 try)
+grokbot-bridge: job PER-27 FINISHED 65b7fc16-0c2f-42a4-ac21-bcf1b94172af accepted (1 try)
+✔ a turn that ended while only the plugin was down makes the job FINISHED, not CANCELLED (71.557824ms)
+grokbot-bridge: job PER-27 RUNNING f43d8f80-36d7-4e95-abdc-70d41be3e63d accepted (1 try)
+grokbot-bridge: job PER-27 FINISHED eaec88bb-3878-4450-a5c8-b98d13fc72e3 accepted (1 try)
+✔ a job that FINISHED while the plugin was off reports nothing more after a later daemon restart (221.079372ms)
+grokbot-bridge: job PER-27 ERROR 921cc4c5-36fb-4d0f-ad71-781947437ce9 accepted (1 try)
+✔ a Lead with a used-up quota found after a restart makes the job ERROR, not FINISHED (60.811465ms)
+grokbot-bridge: job PER-27 RUNNING 9865e5ff-cc33-4a33-880c-67c6231ec51f accepted (1 try)
+grokbot-bridge: job PER-27 CANCELLED c49447f5-058b-496f-98f8-9843fe232c27 accepted (1 try)
+grokbot-bridge: job PER-27 FINISHED e492aede-5ceb-43a5-b740-ce5f5bc8a34e accepted (1 try)
+✔ an archived Lead makes the job CANCELLED once, and archiving after FINISHED reports nothing (181.85536ms)
+grokbot-bridge: job PER-27 NEEDS_INPUT 11111111-2222-3333-4444-555555555555 accepted (1 try)
+✔ a report written but not sent before a crash goes out after the restart with the same id and body (10.160159ms)
+grokbot-bridge: job PER-27 RUNNING 33046be0-c995-4d7a-935c-11bffaa7b01c accepted (2 tries)
+grokbot-bridge: job PER-27 RUNNING 3811f76f-41e2-4834-96f4-480af8837152 not delivered: 1 try failed (HTTP 400)
+grokbot-bridge: job PER-27 RUNNING 1ea4361f-4427-4c53-acbf-6954e26b882d not delivered: 1 try failed (HTTP 401)
+grokbot-bridge: job PER-27 RUNNING f9c525cf-088e-49a4-bf6c-8851fbe5e4b8 not delivered: 1 try failed (HTTP 403)
+grokbot-bridge: job PER-27 RUNNING 617596bd-42f7-4246-a84b-a206d91badde not delivered: 1 try failed (HTTP 404)
+grokbot-bridge: job PER-27 RUNNING 84b999a0-dfc2-44f4-af49-056ea60b7839 not delivered: 1 try failed (HTTP 405)
+grokbot-bridge: job PER-27 RUNNING 36ba3e0d-9051-4e17-8ffe-d19a0152dd70 not delivered: 1 try failed (HTTP 410)
+grokbot-bridge: job PER-27 RUNNING 0e13c7bf-44c5-45d4-9735-f7ed5a0a17c6 not delivered: 1 try failed (HTTP 302)
+grokbot-bridge: job PER-27 RUNNING f6a848e1-57f9-4aec-9cfa-7c6c91d71530 unconfirmed: 3 tries failed (HTTP 429; HTTP 503; HTTP 500)
+✔ delivery follows Grok Build's rules: three tries on a timeout, network error or retryable status, none on a refusal or a redirect (5087.458199ms)
+grokbot-bridge: job PER-27 RUNNING ec7fb41e-bae4-4415-9040-c4c1f98be30c accepted (2 tries)
+✔ a status try with no answer in 3 s is cut off and tried again with the same id (4003.776033ms)
+grokbot-bridge: job PER-27 RUNNING 751a463a-9e96-4ecd-86f5-041aa0cdc48b not delivered: 1 try failed (HTTP 401)
+grokbot-bridge: job PER-27 RUNNING 751a463a-9e96-4ecd-86f5-041aa0cdc48b accepted (1 try)
+✔ Resend posts the last report again with its id and body (11.199942ms)
+grokbot-bridge: job PER-27 RUNNING 8f432be6-e37c-4b7f-bb70-99bc8d377e23 not delivered: no status webhook URL is saved; set one in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: job PER-27 RUNNING 6be54c10-22a7-4611-a3aa-8cd9ab5ea3db not delivered: the status webhook URL is not an https URL; fix it in Settings > Plugins > Grok Bot bridge
+grokbot-bridge: job PER-27 RUNNING 217cda4c-3dab-4282-af52-a1b36fe2c614 not delivered: there is no signing secret yet; press Export in Settings > Plugins > Grok Bot bridge
+✔ without a status URL or a signing secret nothing is posted, and the job row says why (30.908288ms)
+grokbot-bridge: job PER-27 RUNNING 5e86ab6d-74e4-41de-a288-3fbec44914af accepted (1 try)
+✔ the app sees each job with its last report and no URL or secret; a workspace sees only its own (10.575549ms)
+ℹ tests 119
+ℹ suites 0
+ℹ pass 118
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 13909.479799
+
+✖ failing tests:
+
+test at test/watcher.test.ts:332:1
+✖ a child the daemon reopens after a restart sends no second FINISHED (225.104651ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  ... Skipped lines
+  
+    [
+      [
+        'RUNNING',
+        'turn-1'
+      ],
+  ...
+      ],
+  +   [
+  +     'RUNNING',
+  +     'turn-1'
+  +   ],
+  +   [
+  +     'FINISHED',
+  +     'turn-1'
+  +   ]
+    ]
+  
+      at TestContext.<anonymous> (file:///home/giakiet/.paseo/worktrees/0eb2677g/gb03-fix-finished/test/watcher.test.ts:366:10)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ [ 'RUNNING', 'turn-1' ], [ 'FINISHED', 'turn-1' ], [ 'RUNNING', 'turn-1' ], [ 'FINISHED', 'turn-1' ] ],
+    expected: [ [ 'RUNNING', 'turn-1' ], [ 'FINISHED', 'turn-1' ] ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
