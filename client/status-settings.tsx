@@ -1,8 +1,9 @@
-import { useRpc, useSettings, useSubscription } from "@getpaseo/plugin/client";
+import { useRpc, useSettings } from "@getpaseo/plugin/client";
 import { Loading, SettingsAction, SettingsCard, SettingsInput, SettingsRow, SettingsSection } from "@getpaseo/plugin/client/ui";
 import { useEffect, useState } from "react";
 import { urlProblem } from "../shared/settings";
-import { deliveryText, type JobView, resendRpc, statusSecretRpc, statusSettings, watchLabel, watchSubscription } from "../shared/watch";
+import { statusSecretRpc, statusSettings } from "../shared/watch";
+import { WatchedJobs } from "./watched-jobs";
 
 const title = "Job status webhook";
 
@@ -36,16 +37,8 @@ type FormProps = { saved: string; saving: boolean; saveError: string | null; sav
 function StatusForm({ saved, saving, saveError, save }: FormProps) {
   const [url, setUrl] = useState(saved);
   const askSecret = useRpc(statusSecretRpc);
-  const resend = useRpc(resendRpc);
   const [secret, setSecret] = useState<{ exists?: boolean; note: string | null; error: string | null }>({ note: null, error: null });
   const [busy, setBusy] = useState(false);
-  const [jobs, setJobs] = useState<JobView[]>([]);
-  // Why a Resend failed to reach the daemon, until the next update of the jobs.
-  const [failed, setFailed] = useState<Record<string, string>>({});
-  useSubscription(watchSubscription, {}, (event) => {
-    setJobs(event.jobs);
-    setFailed({});
-  });
 
   const secretAction = (action: "status" | "export" | "replace") => {
     setBusy(true);
@@ -99,28 +92,7 @@ function StatusForm({ saved, saving, saveError, save }: FormProps) {
           onPress={() => void secretAction("replace")}
         />
       </SettingsCard>
-      <SettingsCard>
-        <SettingsRow
-          label="Watched jobs"
-          hint={`${jobs.length === 0 ? "None yet." : `${jobs.length} watched.`} A dispatcher has a job watched by creating its Lead with the label ${watchLabel}=<job id>. Resend posts a job's last report again, with the same X-Webhook-ID.`}
-        />
-        {jobs.map((job) => (
-            <SettingsAction
-              key={job.jobId}
-              label={`${job.jobId} · ${job.title ?? job.leadId}`}
-              hint={deliveryText(job)}
-              error={failed[job.jobId] ?? null}
-              actionLabel="Resend"
-              disabled={!job.eventId || job.delivery?.state === "pending"}
-              onPress={() =>
-                void resend({ jobId: job.jobId }).then(
-                  (result) => !result.ok && setFailed((current) => ({ ...current, [job.jobId]: result.message })),
-                  () => setFailed((current) => ({ ...current, [job.jobId]: "Not resent: the daemon did not answer." })),
-                )
-              }
-            />
-          ))}
-      </SettingsCard>
+      <WatchedJobs />
     </SettingsSection>
   );
 }
