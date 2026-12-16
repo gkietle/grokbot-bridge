@@ -48,7 +48,7 @@ test("an agent that settled with lastError has failed, also after its error was 
 test("the watch label counts only with a valid job id, and anything that is not a snapshot is skipped", () => {
   assert.equal(facts("a", { labels: { "grokbot.watch": "PER-27" } }).jobId, "PER-27");
   assert.equal(facts("a", { labels: { "grokbot.watch": "ticket:42.a_b" } }).jobId, "ticket:42.a_b");
-  for (const bad of ["", "has space", "x".repeat(129), "ü"]) assert.equal(facts("a", { labels: { "grokbot.watch": bad } }).jobId, null, bad);
+  for (const bad of ["", "has space", "x".repeat(129), "ü", "__proto__", "constructor", "toString"]) assert.equal(facts("a", { labels: { "grokbot.watch": bad } }).jobId, null, bad);
   assert.equal(facts("a", { labels: { "paseo.parent-agent-id": "lead" } }).parentId, "lead");
   assert.equal(factsOf({ id: "a" }), null);
   assert.equal(factsOf(null), null);

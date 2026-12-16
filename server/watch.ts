@@ -201,7 +201,17 @@ export function createWatcher(deps: WatchDeps) {
 
   const reported = (job: Job): JobStatus | null => (job.queue.at(-1) ?? job.last)?.status ?? null;
 
+  // Called from the agent list, the turn hooks and the tick: an error is logged, never thrown into
+  // the plugin process that also runs grokbot_send.
   function evaluate(): void {
+    try {
+      evaluateJobs();
+    } catch (error) {
+      console.error(`${prefix}: job status: ${reasonOf(error)}`);
+    }
+  }
+
+  function evaluateJobs(): void {
     if (!paseo || !seeded || stopped) return;
     const at = now();
     const roots = new Map<string, AgentFacts[]>();

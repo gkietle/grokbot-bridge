@@ -25,6 +25,8 @@ export const stalledMs = 30 * 60_000;
 export const watchLabel = "grokbot.watch";
 export const parentLabel = "paseo.parent-agent-id";
 const jobIdPattern = /^[A-Za-z0-9._:-]{1,128}$/;
+// Jobs are keyed by id in plain objects, so a name such as __proto__ or constructor is no job id.
+const isJobId = (value: string) => jobIdPattern.test(value) && !(value in Object.prototype);
 
 // What one agent means for its job.
 export type AgentState = "needs_input" | "failed" | "running" | "stopped";
@@ -91,7 +93,7 @@ export function factsOf(raw: unknown): AgentFacts | null {
   return {
     id: agent.id,
     parentId: agent.labels?.[parentLabel] ?? null,
-    jobId: watch !== undefined && jobIdPattern.test(watch) ? watch : null,
+    jobId: watch !== undefined && isJobId(watch) ? watch : null,
     title: agent.title ?? null,
     workspaceId: agent.workspaceId ?? null,
     createdAt: time(agent.createdAt),

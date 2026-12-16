@@ -153,7 +153,7 @@ sequenceDiagram
 
 ### Which jobs
 
-A dispatcher has a job watched by creating its Lead with the label `grokbot.watch=<job id>`, for example through MCP `create_agent` with `labels: {"grokbot.watch": "PER-27"}`. The job id is 1 to 128 characters from `A-Z a-z 0-9 . _ : -`; a label with any other value is ignored. Agents never register themselves.
+A dispatcher has a job watched by creating its Lead with the label `grokbot.watch=<job id>`, for example through MCP `create_agent` with `labels: {"grokbot.watch": "PER-27"}`. The job id is 1 to 128 characters from `A-Z a-z 0-9 . _ : -`, and not the name of a JavaScript object member such as `__proto__`, `constructor` or `toString`; a label with any other value is ignored. Agents never register themselves.
 
 A job's tree is its Lead and every agent whose `paseo.parent-agent-id` label chain reaches the Lead. Paseo sets that label on every agent another agent creates, through MCP or the `paseo` CLI. Agents outside a watched tree are never reported.
 

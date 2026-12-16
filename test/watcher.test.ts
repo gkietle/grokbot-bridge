@@ -172,6 +172,18 @@ test("unlabeled agents never produce a report", async (t) => {
   assert.equal(hook.got.length, 0);
 });
 
+test("a job id that names an Object member is not watched and stops no other job", async (t) => {
+  const hook = httpsWebhook(t, [200]);
+  const { watcher } = watcherFor(t);
+  const named = (id: string) => snapshot(id, { status: "running", labels: { "grokbot.watch": id } });
+  watcher.attach(fakePaseo([named("__proto__"), named("constructor"), named("toString"), lead({ status: "running" })]).api);
+  await until(() => hook.got.length === 1, "RUNNING");
+  watcher.evaluate();
+  await quiet();
+  assert.deepEqual(hook.got.map((post) => JSON.parse(post.body).jobId), ["PER-27"]);
+  assert.equal(({} as Record<string, unknown>).leadIds, undefined);
+});
+
 test("a restart reports nothing already reported, then what changed while the daemon was down", async (t) => {
   const hook = httpsWebhook(t, [200]);
   const file = freshFile();
