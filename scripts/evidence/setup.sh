@@ -6,6 +6,9 @@
 # saves the status webhook URL https://127.0.0.1:$GB03_RECEIVER_PORT/hook and exports the signing
 # secret, which the receiver reads. Each step is skipped when already done, so a rerun is safe.
 # Needs node, npm, openssl, python3 and paseo on PATH. stop.sh undoes it and keeps the files.
+# Run it on a single-user host only: the isolated daemon and headless Chrome's DevTools port listen
+# on 127.0.0.1 without a password, and Chrome runs with --no-sandbox because Ubuntu's user-namespace
+# restriction stops its sandbox. GB03_ROOT must be a folder you own with mode 700 (env.sh checks).
 set -euo pipefail
 source "$(dirname "$0")/env.sh"
 plugin=${GB03_PLUGIN_DIR:?set GB03_PLUGIN_DIR to the absolute plugin folder}

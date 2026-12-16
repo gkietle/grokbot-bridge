@@ -5,9 +5,16 @@
 //   filllast=<placeholder>|<value> rowclick=<row text>|<button text> scroll=<text> press=<key>
 //   tryclick=<text> (clicks it if it shows within 4 s, else goes on) wait=<ms>
 //   text[=<chars>] (prints body text) eval=<js>
+import { statSync } from "node:fs";
 import { createRequire } from "node:module";
 
 const root = process.env.GB03_ROOT ?? "/tmp/gb03-evidence";
+// Code loads from $GB03_ROOT/pw: the folder must be this user's own, closed to everyone else.
+const folder = statSync(root);
+if (folder.uid !== process.getuid() || (folder.mode & 0o077) !== 0) {
+  console.error(`${root} must be a folder you own with mode 700`);
+  process.exit(2);
+}
 const { chromium } = createRequire(`${root}/pw/`)("playwright-core");
 const [, , png, ...actions] = process.argv;
 const browser = await chromium.connectOverCDP(`http://127.0.0.1:${process.env.GB03_CDP_PORT ?? 9333}`);
