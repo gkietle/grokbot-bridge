@@ -9,7 +9,8 @@ export type SettingsWithKey = BridgeSettings & { key: string };
 
 // The URL and the complete headers of one send, built and checked once, before the send counts.
 // A function builds them again for each try, as a signature over the time of the try needs.
-export type Webhook = { url: string; headers: Record<string, string> | (() => Record<string, string>) };
+// timeoutMs: how long each try waits for an answer, 8 s unless the webhook says otherwise.
+export type Webhook = { url: string; headers: Record<string, string> | (() => Record<string, string>); timeoutMs?: number };
 
 // A POST that ended without a 2xx. `refused`: its only try got a 3xx or 4xx, so the webhook did not
 // take the message. `status`: the HTTP status of the last try, when it got one.
@@ -33,8 +34,8 @@ export function reasonOf(error: unknown): string {
 }
 
 // The error code only: a message may carry the address it failed to reach.
-function failure(error: unknown): string {
-  if (error instanceof Error && error.name === "TimeoutError") return `no answer in ${timeoutMs / 1000} s`;
+function failure(error: unknown, waitedMs: number): string {
+  if (error instanceof Error && error.name === "TimeoutError") return `no answer in ${waitedMs / 1000} s`;
   const code = (error as { cause?: { code?: unknown } })?.cause?.code;
   return typeof code === "string" && /^[A-Z_]+$/.test(code) ? `network error ${code}` : "network error";
 }
@@ -57,7 +58,7 @@ export function headersFor({ key, authHeader }: { key: string; authHeader: strin
 // accepts, a 5xx by default. Resolves with the number of tries on HTTP 2xx, otherwise throws a
 // DeliveryError. `signal` cancels the send, including a wait between tries.
 export async function postWebhook(
-  { url, headers }: Webhook,
+  { url, headers, timeoutMs: waitMs = timeoutMs }: Webhook,
   body: string,
   signal?: AbortSignal,
   waits = backoffMs,
@@ -69,13 +70,13 @@ export async function postWebhook(
     let response: Response;
     try {
       if (attempt > 0) await sleep(waits[attempt - 1], undefined, { signal });
-      const timeout = AbortSignal.timeout(timeoutMs);
+      const timeout = AbortSignal.timeout(waitMs);
       // Redirects are not followed: the key would go with them to another host.
       const sent = typeof headers === "function" ? headers() : headers;
       response = await fetch(url, { method: "POST", headers: sent, body, redirect: "manual", signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
     } catch (error) {
       if (signal?.aborted) throw new SendError("cancelled");
-      tries.push(failure(error));
+      tries.push(failure(error, waitMs));
       status = undefined;
       continue;
     }

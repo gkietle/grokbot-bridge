@@ -48,5 +48,5 @@ The README has the full walkthrough for both sides, and the steps for upgrading 
 - At most 6 messages a minute from one agent and 30 from all agents.
 - 8 seconds per try. Up to three tries on a timeout, a 5xx or a network error, all with the same id. Skipping a repeated id is best effort on the bot's side.
 - One webhook per daemon. The protocol has no bot-started exchange: a prompt the bot sends on its own is an ordinary Paseo prompt.
-- One status webhook per daemon. An end status is sent after the job held it for 30 seconds, and `STALLED` after 30 minutes without a change, which a healthy tool call that long and silent also causes. A report is tried 3 times; one that failed waits for **Resend**.
+- One status webhook per daemon. An end status is sent after the job held it for 30 seconds, and `STALLED` after 30 minutes without a change, which a healthy tool call that long and silent also causes. A report is tried 3 times, 3 seconds each; one that failed waits for **Resend**.
 - After the plugin starts, the job watch begins at the first agent hook, or when a Paseo app shows the badge or the settings screen: plugin code has no access to Paseo's agent list before that.

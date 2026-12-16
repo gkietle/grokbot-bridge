@@ -31,9 +31,11 @@ const pageSize = 200;
 // Every agent that is not archived, background ones too: a Lead may start its children in the background.
 const listing = { filter: { includeBackground: true }, sort: [{ key: "created_at" as const, direction: "asc" as const }] };
 
-// Grok Build's delivery rules: three tries a few seconds apart; a retry after a timeout, a network
-// error or any status outside 2xx and 3xx but these; a redirect is neither followed nor retried.
+// Grok Build's delivery rules: three tries a few seconds apart, each waiting 3 s for an answer; a
+// retry after a timeout, a network error or any status outside 2xx and 3xx but these; a redirect is
+// neither followed nor retried.
 const waits = [1_000, 3_000];
+const timeoutMs = 3_000;
 const final = new Set([400, 401, 403, 404, 405, 410]);
 export const statusRetryable = (status: number) => status >= 400 && !final.has(status);
 
@@ -326,7 +328,7 @@ export function createWatcher(deps: WatchDeps) {
       const secret = await deps.readSecret();
       if (!secret) throw new SendError(`there is no signing secret yet; press Export in ${settingsPath}`);
       posted = true;
-      const tries = await postWebhook({ url, headers: () => statusHeaders(secret, next.eventId, next.body, now()) }, next.body, undefined, waits, statusRetryable);
+      const tries = await postWebhook({ url, headers: () => statusHeaders(secret, next.eventId, next.body, now()), timeoutMs }, next.body, undefined, waits, statusRetryable);
       console.log(`${prefix}: job ${jobId} ${next.status} ${next.eventId} accepted (${tries} ${tries === 1 ? "try" : "tries"})`);
       return { state: "accepted", at: new Date(now()).toISOString() };
     } catch (error) {

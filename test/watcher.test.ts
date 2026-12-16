@@ -371,6 +371,31 @@ test("delivery follows Grok Build's rules: three tries on a timeout, network err
   assert.equal(busy.view.delivery?.reason, "3 tries failed (HTTP 429; HTTP 503; HTTP 500)");
 });
 
+test("a status try with no answer in 3 s is cut off and tried again with the same id", async (t) => {
+  // The first try never gets an answer; the second gets 200 at once.
+  const tries: { id: string; waited: number }[] = [];
+  t.mock.method(globalThis, "fetch", (_input: string, init: RequestInit) => {
+    const id = new Headers(init.headers).get("x-webhook-id") ?? "";
+    if (tries.length > 0) {
+      tries.push({ id, waited: 0 });
+      return Promise.resolve(new Response(null, { status: 200 }));
+    }
+    const sent = Date.now();
+    return new Promise((_resolve, reject) => {
+      init.signal?.addEventListener("abort", () => {
+        tries.push({ id, waited: Date.now() - sent });
+        reject(init.signal?.reason);
+      });
+    });
+  });
+  const { watcher } = watcherFor(t);
+  watcher.attach(fakePaseo([lead({ status: "running" })]).api);
+  await until(() => tries.length === 2, "the second try");
+  const [first, second] = tries;
+  assert.ok(first.waited >= 2_900 && first.waited < 4_000, `the first try waited ${first.waited} ms`);
+  assert.equal(second.id, first.id);
+});
+
 test("Resend posts the last report again with its id and body", async (t) => {
   const { hook, watcher, view, views } = await firstReport(t, [401, 200]);
   assert.equal(view.delivery?.state, "not_delivered");

@@ -228,7 +228,7 @@ Optional fields are left out, never sent as `null`. Readers must ignore fields t
 
 Grok Build's rules for its own webhooks:
 
-- Up to 3 tries, 1 and 3 seconds apart, 8 seconds each. A try counts as accepted on any 2xx.
+- Up to 3 tries, 1 and 3 seconds apart, each waiting 3 seconds for an answer. A try counts as accepted on any 2xx. The receiver must answer 2xx as soon as it has the report.
 - A retry follows a timeout, a network error, or any status outside 2xx and 3xx except 400, 401, 403, 404, 405 and 410.
 - A 3xx is neither followed nor retried, and counts as not delivered.
 - Each report is written to disk before its first try. After a crash or restart the plugin sends a report it had not tried yet, with the same id and body.
